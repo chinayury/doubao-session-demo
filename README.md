@@ -24,12 +24,12 @@ probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **42 条路由**（口径「路径判定分支去重」：`serveRouteInner` 34 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 391 项
-（含 12 项静态回归锚点 + 16 项通知/保留策略断言），本会话实跑 **410 项 OK / 0 FAIL**——
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 397 项
+（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言），本会话实跑 **416 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
 Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check 口径含 `def check(` 定义行，
-「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **292 项 OK / 0 FAIL**）、
-主文件 12,890 行 / 778,957 字节、内嵌前端 CONSOLE_HTML 1,937 行 / 113,090 字符。
+「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **298 项 OK / 0 FAIL**）、
+主文件 12,953 行 / 783,333 字节、内嵌前端 CONSOLE_HTML 1,937 行 / 113,090 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-18 实跑 410 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-18 实跑 416 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -207,7 +207,7 @@ docker compose logs -f     # 看启动横幅与口令提示
 
 | 文件 | 作用 |
 |---|---|
-| `manifest.json` | 状态机账本：`pending→crawled→exported→verified→deleted`，另有 `failed`（重试队列）/`unshareable`/`cloud_only`；记录带 `conversation_id` 与逐条 `syncedTo` |
+| `manifest.json` | 状态机账本：`pending→crawled→exported→verified→deleted`，另有 `failed`（重试队列）/`unshareable`/`cloud_only`；记录带 `conversation_id` 与逐条 `syncedTo`；导出附 `file_hashes` 完整性哈希账本（export 钉入 sha256、verify 重算比对，legacy 记录自动回填） |
 | `cloud_sessions.json` | 云端清单缓存（scan 写入；删除层只改它，本地归档永不触碰）；含 `whitelist` 与 `current_session_id` |
 | `links.txt` | 采集层产物：自动采集填充 / 半自动手动追加；按会话 ID 去重 |
 | `batch_state.json` | 分批账本：显式三态（pending→in_flight→done/failed），认领租约超时回收重排队、乐观并发（`_version`）、fail-closed 记账；清空业务数据时一并删除 |
@@ -270,7 +270,7 @@ doubao-session-demo/
 │   ├── core.py                 # 工作区/解析/渲染/流水线（与 Node 数据互通）
 │   ├── pipeline.py / browser.py / cdp.py / mock.py / pure_crypto.py
 │   ├── publish_wp.py           # 发布引擎 Python 侧（与 wordpress_publish.mjs 配置/manifest 互通）
-│   ├── selftest.py             # Python 自测（24 步；2026-11-18 实跑 292 项 OK / 0 FAIL）
+│   ├── selftest.py             # Python 自测（24 步；2026-11-18 实跑 298 项 OK / 0 FAIL）
 │   ├── test_publish_e2e.py     # 发布真实端到端（Python 侧）
 │   ├── feature_manifest.py     # Python 侧功能覆盖清单（stable 三态套件）
 │   ├── test_runner.py          # Python 侧功能覆盖 runner（JSON/MD 双报告 + --meta 元测试）
@@ -329,15 +329,16 @@ doubao-session-demo/
 **v0.1.0**（2026-11-18 全新基线，版本号锁定 v0.1.0、按同版本增补演进）。三种形态（Node CLI + 控制台 /
 Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解析 → 渲染 → 验证 → 清理）+
 发布链路（WordPress 区块 + MinIO 图片转存）；访问控制 L0–L4 五层、租户用户体系与操作审计内置；
-任务通知 webhook（ntfy/JSON）、下载包保留策略、台账多词搜索、导出物聚合统计、定时发布倒计时内置。
+任务通知 webhook（ntfy/JSON）、下载包保留策略、台账多词搜索、导出物聚合统计、定时发布倒计时、
+爬取错误分类重试（确定性 403/404/410 不盲重试）、导出完整性哈希账本（verify 防篡改/损坏检测）内置。
 功能面的排查修复与优化记录见 [docs/BUGFIX-v0.1.0.md](./docs/BUGFIX-v0.1.0.md) 与
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
 门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **410 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项断言）；
-`py -X utf8 doubao_gui/selftest.py` **292 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
+`node doubao_session_tool.mjs selftest` **416 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项断言）；
+`py -X utf8 doubao_gui/selftest.py` **298 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
 `node check_fe.mjs` FRONTEND_SYNTAX_OK（70,423 字符 / 1,937 行）；`node scripts/fe_idcheck.mjs` 157 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；

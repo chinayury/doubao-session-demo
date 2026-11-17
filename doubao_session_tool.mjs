@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /* =====================================================================
- * doubao_session_tool.mjs —— 构建产物（⚠ 不要直接编辑本文件）
+ * doubao_session_tool.mjs —— 单文件 ESM 主程序（本仓库唯一源码事实源）
  *
- * 源码在 src/（按功能域分文件，清单见本脚本 scripts/build_concat.mjs 的 SECTIONS）。
- * 改动流程: 编辑 src/*.mjs → node scripts/build_concat.mjs → 本文件被重建 → 跑门禁
- * （node doubao_session_tool.mjs selftest · node check_fe.mjs · node scripts/fe_idcheck.mjs ·
- *   node scripts/fe_tabcheck.mjs · node scripts/smoke_serve.mjs）。
- * 直接改本文件的修改不会被覆盖丢失: build_concat 检测到本文件与 src/ 产物不一致时
- * fail-closed 报错，先跑 node scripts/build_concat.mjs --split 把改动同步回 src/ 再构建。
- * 模块化拆分策略（连续区间等价切分 → 分步细化）见 ARCHITECTURE.md §7。
+ * 本仓库不含 src/ 与构建链（模块化拆分件保留在上游开发仓）：改动直接编辑本文件，
+ * 改完必须重过门禁（node doubao_session_tool.mjs selftest · node check_fe.mjs ·
+ * node scripts/fe_idcheck.mjs · node scripts/fe_tabcheck.mjs · scripts/smoke_* 冒烟系列 ·
+ * node scripts/docs_truth_check.mjs），实测口径数字同步进 CHANGELOG/README/OPTIMIZATION。
+ * 内嵌前端 CONSOLE_HTML 数组直接手改：禁用 ASCII 单引号，新增 HTML id 必须同步前端 JS IDS 数组。
+ * 模块化拆分的设计记录见 ARCHITECTURE.md §7。
  *
  * 以下为项目本身的说明（沿用拆分前的头注）:
  * 豆包会话「采集 → 爬取 → 解析 → 渲染 → 验证 → 清理」流水线，对应《豆包 Session 自动化
@@ -843,7 +842,21 @@ export async function defaultFetch(url) {
   throw new Error(`无法获取: ${url}（不是可用的本地路径或 http(s) URL）`);
 }
 
-/** 对应原文技巧 5：重试 5 次 + 线性退避 —— 让爬虫从"偶发失败"变为"基本稳定" */
+/** 增补轮七 B1（借鉴 apify/crawlee 错误分类）：确定性错误不重试——
+ *  HTTP 403/404/410（分享链接被撤销/失效/资源不存在）、策略拒绝（strict 白名单）、
+ *  源不可用（非 http 且非本地路径）、本地路径不存在（ENOENT）；
+ *  瞬态错误（超时/网络抖动/5xx/429）维持原退避重试曲线不变。 */
+export function isDeterministicFetchError(e) {
+  const m = String(e?.message ?? e);
+  if (/^HTTP (403|404|410)\b/.test(m)) return true;
+  if (m === CRAWL_STRICT_DENY_MSG) return true;
+  if (m.startsWith("无法获取: ")) return true;
+  if (/\bENOENT\b/.test(m)) return true;
+  return false;
+}
+
+/** 对应原文技巧 5：重试 5 次 + 线性退避 —— 让爬虫从"偶发失败"变为"基本稳定"
+ *  （增补轮七 B1：确定性错误 1 次即抛，抛出的 Error 带 fetchAttempts 真实尝试数） */
 export async function tryFetch(url, { retries = 5, delayMs = 400, fetcher = defaultFetch, onEvent = null } = {}) {
   let lastErr = null;
   for (let attempt = 1; attempt <= retries; attempt++) {
@@ -852,10 +865,17 @@ export async function tryFetch(url, { retries = 5, delayMs = 400, fetcher = defa
     } catch (e) {
       lastErr = e;
       if (onEvent) onEvent(attempt, e);
+      if (isDeterministicFetchError(e)) {
+        const err = new Error(`第 ${attempt} 次即确定性失败（不重试）: ${e?.message ?? e}`);
+        err.fetchAttempts = attempt;
+        throw err;
+      }
       if (attempt < retries) await sleep(Math.min(delayMs * attempt, 3000));
     }
   }
-  throw new Error(`重试 ${retries} 次仍失败: ${lastErr?.message ?? lastErr}`);
+  const err = new Error(`重试 ${retries} 次仍失败: ${lastErr?.message ?? lastErr}`);
+  err.fetchAttempts = retries;
+  throw err;
 }
 
 export async function cmdCrawl(ws, { retries = 5, fetcher = null } = {}) {
@@ -895,7 +915,7 @@ export async function cmdCrawl(ws, { retries = 5, fetcher = null } = {}) {
       // S4: last_error 与日志对租户可见（/api/logs、report）—— 绝对路径一律脱敏，
       // 原始 fs/fetch 错误不进租户可读面。
       rec.last_error = sanitizeFsMessage(e.message, ws);
-      rec.fetch_attempts += retries;
+      rec.fetch_attempts += (e && e.fetchAttempts) || retries; // 增补轮七 B1: 记真实尝试数（确定性失败=1）
       rec.updated_at = nowStr();
       fail++;
       log.error(`[${sid}] ${rec.last_error}（已登记失败队列）`);
@@ -1523,7 +1543,13 @@ export function cmdVerify(ws) {
     for (const [kind, relp] of Object.entries(rec.files || {})) {
       let size = -1;
       try { size = fs.statSync(path.join(ws.root, relp)).size; } catch { /* 缺失 */ }
-      if (size <= 0) issues.push(`${kind} 缺失或为空`);
+      if (size <= 0) { issues.push(`${kind} 缺失或为空`); continue; }
+      // 增补轮七 B2: 完整性哈希账本——账本在位则重算比对（不符=疑似被改动/损坏）；
+      // legacy 记录（无账本）就地回填，后续轮次即受保护（与 Python cmd_verify 对齐）
+      const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(ws.root, relp), "utf8"), "utf8").digest("hex");
+      const ledger = rec.file_hashes || (rec.file_hashes = {});
+      if (ledger[kind] == null) ledger[kind] = actual;
+      else if (ledger[kind] !== actual) issues.push(`${kind} 内容哈希不符（疑似被改动/损坏）`);
     }
     // F1: 分享 token 与真实会话 ID 是两个 ID 空间 —— manifest 键可能是分享 token（链接 stem），
     // 云端清单按真实会话 ID 落库。token 记录在 crawl/export 阶段已从原文解出 conversation_id，
@@ -4321,13 +4347,21 @@ export async function cmdExport(ws, { retries = 5, fetcher = null } = {}) {
     const exportedAt = nowStr();
     const htmlPath = path.join(outDir, `${safe}.html`);
     const mdPath = path.join(outDir, `${safe}.md`);
-    fs.writeFileSync(htmlPath, renderHtml(title, data.messages, rec.url, exportedAt), "utf8");
-    fs.writeFileSync(mdPath, renderMd(title, data.messages, rec.url, exportedAt), "utf8");
+    const htmlBody = renderHtml(title, data.messages, rec.url, exportedAt);
+    const mdBody = renderMd(title, data.messages, rec.url, exportedAt);
+    fs.writeFileSync(htmlPath, htmlBody, "utf8");
+    fs.writeFileSync(mdPath, mdBody, "utf8");
     rec.status = "exported";
     rec.title = title;
     rec.safe_title = safe;
     rec.export_dir = path.relative(ws.root, outDir);
     rec.files = { html: path.relative(ws.root, htmlPath), md: path.relative(ws.root, mdPath) };
+    // 增补轮七 B2（借鉴 restic check --read-data 语义）：导出完整性哈希账本——
+    // 写盘时钉 sha256，verify 重算比对，防导出物静默损坏/被外部改动（与 Python 端字段同名 file_hashes）
+    rec.file_hashes = {
+      html: crypto.createHash("sha256").update(htmlBody, "utf8").digest("hex"),
+      md: crypto.createHash("sha256").update(mdBody, "utf8").digest("hex"),
+    };
     rec.message_count = data.messages.length;
     if (cidFound) rec.conversation_id = cidFound; // 删除时按真实会话 ID 去重
     rec.parse_attempts = attemptsUsed;
@@ -4669,12 +4703,29 @@ export async function cmdSelftest() {
     check("a001 第 3 次重试成功（fetch_attempts=3）", m.a001?.fetch_attempts === 3);
     check("e005 失败登记重试队列（无原文）", m.e005?.status === "failed" && !m.e005?.raw_path);
     check("raw 原文已落盘", fs.existsSync(path.join(ws.rawDir, "a001.html")));
+    // 增补轮七 B1（借鉴 apify/crawlee 错误分类）: 确定性错误 1 次即抛不重试、瞬态错误保持退避重试曲线
+    const detCalls = [];
+    const detFetcher = async (u) => { detCalls.push(u); throw new Error("HTTP 404"); };
+    let detErr = null;
+    try { await tryFetch("https://www.doubao.com/thread/gone", { retries: 5, fetcher: detFetcher }); } catch (e) { detErr = e; }
+    check("B1: 确定性 404 只尝试 1 次即抛（不盲重试 5 轮）", detCalls.length === 1);
+    check("B1: 确定性失败消息与真实尝试数 fetchAttempts=1", String(detErr?.message).includes("确定性失败") && detErr?.fetchAttempts === 1);
+    check(
+      "B1: 判定面（403/410 确定；500/网络抖动不确定）",
+      isDeterministicFetchError(new Error("HTTP 403")) && isDeterministicFetchError(new Error("HTTP 410")) &&
+        !isDeterministicFetchError(new Error("HTTP 500")) && !isDeterministicFetchError(new Error("模拟网络抖动 #1"))
+    );
 
     step("步骤 4/12  export 解析+渲染");
     await cmdExport(ws, { retries: 5, fetcher: defaultFetch });
     m = ws.loadManifest();
     check("cur001/a001/b002 导出成功", ["cur001", "a001", "b002"].every((id) => m[id]?.status === "exported"));
     check("c003 截断页进入失败队列（报锚点缺失）", m.c003?.status === "failed" && (m.c003.last_error || "").includes("message_snapshot"));
+    // 增补轮七 B2（借鉴 restic check --read-data 语义）: 导出时钉入完整性哈希账本
+    check(
+      "B2: 导出钉入 file_hashes 账本（html+md 均为 64 位 sha256）",
+      /^[0-9a-f]{64}$/.test(m.a001?.file_hashes?.html || "") && /^[0-9a-f]{64}$/.test(m.a001?.file_hashes?.md || "")
+    );
     // 真实分享页形态（HTML 实体 + 多层 JS 转义 + message_snapshot 为对象 + content_block 包一层 content）
     const realMsg = (userType, blocks) => ({
       message_id: "m",
@@ -4723,6 +4774,18 @@ export async function cmdSelftest() {
     m = ws.loadManifest();
     check("cur001/a001 通过验证", ["cur001", "a001"].every((id) => m[id]?.status === "verified"));
     check("b002 计数不一致被标记（本地 4 vs 云端 5）", (m.b002.verify_note || "").includes("不一致") && m.b002.status === "exported");
+    // 增补轮七 B2: verify 重算哈希比对 —— 篡改导出文件必须被检出（篡改对象选 b002，不影响步骤 6 删除矩阵）
+    const bMdPath = path.join(ws.exportDir, "qwen2.5-14b 部署调参笔记", "qwen2.5-14b 部署调参笔记.md");
+    fs.writeFileSync(bMdPath, fs.readFileSync(bMdPath, "utf8") + "\n<!-- 模拟被外部改动 -->", "utf8");
+    cmdVerify(ws);
+    m = ws.loadManifest();
+    check("B2: 篡改导出文件后 verify 报「内容哈希不符」", (m.b002.verify_note || "").includes("内容哈希不符") && m.b002.status === "exported");
+    // B2: legacy 记录（无账本）verify 就地回填，后续轮次即受保护
+    m.cur001.file_hashes = null;
+    ws.saveManifest(m);
+    cmdVerify(ws);
+    m = ws.loadManifest();
+    check("B2: legacy 记录（无账本）verify 回填且仍通过", /^[0-9a-f]{64}$/.test(m.cur001?.file_hashes?.html || "") && m.cur001.status === "verified");
 
     step("步骤 6/12  delete 安全网矩阵");
     check("白名单: 当前会话拒绝删除", (await cmdDelete(ws, { target: "cur001", yes: true })) !== 0);

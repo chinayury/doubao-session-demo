@@ -412,3 +412,34 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | `smoke_serve` / `smoke_tenant` / `smoke_gui` / `dl_smoke` | PASS ×4 |
 | `docs_truth_check` | DOCS TRUTH OK（mjs 12,890 行 / 778,957 B；CONSOLE_HTML 1,937 行 / 113,090 字符；docs_md 28） |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve（需真实 WP/MinIO）、test_traversal_guard（需发布配置）、Docker 实跑 |
+
+---
+
+## 14. 增补轮七（2026-11-18 晚间维护轮，同版本 v0.1.0）· 错误分类重试 + 完整性哈希账本
+
+> 维护循环自动化轮（MAINTENANCE-CYCLE Phase A–I 全流程）：建仓推送 GitLab（yury/doubao-session-demo，id=25）→
+> 第七轮调研（[同类项目可借鉴要点清单-增补-20261118-2.md](./同类项目可借鉴要点清单-增补-20261118-2.md)）→
+> Issues 巡检（新仓库为空）→ P0/P1 落地 → 门禁 → 发布。来源标注与取舍理由见清单文档 §2/§3/§4。
+
+### 14.1 新增（双端同构）
+
+- **B1 爬取错误分类重试（P0，来源 apify/crawlee；修复 BUGFIX 遗留 N10）**：确定性错误（HTTP 403/404/410、
+  strict 策略拒绝、「无法获取:」源不可用、本地文件不存在）1 次即抛不重试，异常携带真实尝试数；
+  瞻态错误退避曲线不变（默认值不动，行为兼容）。`fetch_attempts` 改记真实尝试数。
+- **B2 导出完整性哈希账本（P1，来源 restic `check --read-data` 语义）**：export 钉 `file_hashes`（html+md
+  sha256），verify 重算比对（不符→「内容哈希不符」挡回 exported，删除红线对被篡改导出物同样生效），
+  legacy 记录 verify 就地回填。
+- 工程：主文件头注修正（删除上游仓「勿直接编辑」过时说明）；新增项目级 AGENTS.md（维护参数表）。
+
+### 14.2 门禁实测（2026-11-18 晚实跑）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node --check` ×2 / `py_compile` | SYNTAX_OK / OK |
+| `node doubao_session_tool.mjs selftest` | **416 [OK] / 0 FAIL**（19 步；静态 `check(` 397 项——docs_truth_check 口径） |
+| `py -X utf8 doubao_gui/selftest.py` | **298 [OK] / 0 FAIL**（静态 288 项） |
+| `check_fe` / `fe_idcheck` / `fe_tabcheck` | FRONTEND_SYNTAX_OK 70,423 字符 / 157 键全解析 / TABCHECK_OK（20 项） |
+| `test_publish_unit` | 131 项 PASS |
+| `smoke_serve` / `smoke_tenant` / `smoke_gui` / `dl_smoke` | PASS ×4 |
+| `docs_truth_check` | DOCS TRUTH OK（mjs 12,953 行 / 783,333 B；CONSOLE_HTML 1,937 行 / 113,090 字符；docs_md 19） |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve（需真实 WP/MinIO）、test_traversal_guard（需发布配置）、Docker 实跑、exe 重打包 |

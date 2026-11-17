@@ -43,6 +43,20 @@ def default_fetch(url):
     raise RuntimeError(f"无法获取: {url}（不是可用的本地路径或 http(s) URL）")
 
 
+def is_deterministic_fetch_error(e):
+    """增补轮七 B1（借鉴 apify/crawlee 错误分类，与 Node isDeterministicFetchError 对齐）：
+    确定性错误不重试——HTTP 403/404/410（链接撤销/失效/资源不存在）、源不可用（无法获取:）、
+    本地文件不存在（FileNotFoundError）。瞬态错误（超时/网络抖动/5xx）维持退避重试。"""
+    if isinstance(e, FileNotFoundError):
+        return True
+    m = str(getattr(e, "message", e))
+    if re.match(r"^HTTP (403|404|410)\b", m):
+        return True
+    if m.startswith("无法获取: "):
+        return True
+    return False
+
+
 def try_fetch(url, retries=5, fetcher=None, on_event=None):
     fetcher = fetcher or default_fetch
     last_err = None
@@ -53,9 +67,16 @@ def try_fetch(url, retries=5, fetcher=None, on_event=None):
             last_err = e
             if on_event:
                 on_event(attempt, e)
+            # 增补轮七 B1: 确定性错误 1 次即抛（不重试），异常带 fetch_attempts 真实尝试数
+            if is_deterministic_fetch_error(e):
+                err = RuntimeError(f"第 {attempt} 次即确定性失败（不重试）: {last_err}")
+                err.fetch_attempts = attempt
+                raise err from e
             if attempt < retries:
                 time.sleep(min(0.4 * attempt, 3.0))
-    raise RuntimeError(f"重试 {retries} 次仍失败: {last_err}")
+    err = RuntimeError(f"重试 {retries} 次仍失败: {last_err}")
+    err.fetch_attempts = retries
+    raise err
 
 
 def resolve_source(ws, url):

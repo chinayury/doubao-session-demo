@@ -2359,7 +2359,9 @@
 | PY2-08 | Py | P2 | network.resolve_source | 相对 token 不存在回落 CWD 解析（越 S6 不变量）→ 不存在即判不可抓取 |
 | IMG（Node 反向） | Node | P1 | wordpress_publish.inlineMdToHtml | img src 无 scheme 闸 → 与 Python _img_src_allowed 逐分支对齐 |
 
-**登记不修（本轮审计确认的残留，均低危且有功能降级兜底）**：N10（tryFetch 对确定性 404/403 重试 5 轮）、
+**登记不修（本轮审计确认的残留，均低危且有功能降级兜底）**：~~N10（tryFetch 对确定性 404/403 重试 5 轮）~~
+（✅ 已修复：2026-11-18 增补轮七 B1，借鉴 crawlee 错误分类——确定性错误 1 次即抛，见 CHANGELOG 增补轮七与
+清单-增补-20261118-2 §2-B1；selftest 双端各 +3 断言钉住）、
 S4-MD 半边（blocksToMd 原样写 URL，主流渲染器消毒）、P8-Node（CDP 全量枚举单次 evaluate 60s 超时后有 DOM 滚动回退）、
 PY-03（Python 侧 SSRF 校验与建连两次 DNS 解析的 rebinding 时间窗，Node 端为 pinned IP）、
 A1/A2/A3/A9（结构性遗留，维持原排期）。详见 docs/RELEASE-v0.1.0.md 遗留事项。

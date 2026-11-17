@@ -16,6 +16,7 @@
 本模块同时把分包内既有公开名 re-export（兼容历史调用点 `from core import X`;
 re-export 是统一入口的引用而非第二份定义 —— 禁止重复定义由 selftest 静态断言守护）。
 """
+import hashlib
 import json
 import os
 import re
@@ -397,7 +398,8 @@ def cmd_crawl(ws, retries=None, fetcher=None):
         except Exception as e:
             rec["status"] = "failed"
             rec["last_error"] = str(e)
-            rec["fetch_attempts"] += retries
+            # 增补轮七 B1: 记真实尝试数（确定性失败=1，与 Node cmdCrawl 对齐）
+            rec["fetch_attempts"] += getattr(e, "fetch_attempts", None) or retries
             rec["updated_at"] = now_str()
             fail += 1
             log.error(f"[{sid}] {e}（已登记失败队列）")
@@ -485,16 +487,24 @@ def cmd_export(ws, retries=None, fetcher=None):
                 exported_at = now_str()
                 html_path = os.path.join(out_dir, f"{safe}.html")
                 md_path = os.path.join(out_dir, f"{safe}.md")
+                html_body = render_html(title, data["messages"], rec.get("url") or "", exported_at)
+                md_body = render_md(title, data["messages"], rec.get("url") or "", exported_at)
                 with open(html_path, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(render_html(title, data["messages"], rec.get("url") or "", exported_at))
+                    f.write(html_body)
                 with open(md_path, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(render_md(title, data["messages"], rec.get("url") or "", exported_at))
+                    f.write(md_body)
                 rec["status"] = "exported"
                 rec["title"] = title
                 rec["safe_title"] = safe
                 rec["export_dir"] = os.path.relpath(out_dir, ws.root).replace("\\", "/")
                 rec["files"] = {"html": os.path.relpath(html_path, ws.root).replace("\\", "/"),
                                 "md": os.path.relpath(md_path, ws.root).replace("\\", "/")}
+                # 增补轮七 B2（借鉴 restic check --read-data 语义，与 Node 端字段同名 file_hashes）:
+                # 导出完整性哈希账本 —— 写盘时钉 sha256，verify 重算比对
+                rec["file_hashes"] = {
+                    "html": hashlib.sha256(html_body.encode("utf-8")).hexdigest(),
+                    "md": hashlib.sha256(md_body.encode("utf-8")).hexdigest(),
+                }
                 rec["message_count"] = len(data["messages"])
                 if cid_found:
                     rec["conversation_id"] = cid_found
@@ -542,6 +552,20 @@ def cmd_verify(ws):
                 pass
             if size <= 0:
                 issues.append(f"{kind} 缺失或为空")
+                continue
+            # 增补轮七 B2: 完整性哈希账本 —— 账本在位则重算比对；legacy 记录（无账本）就地回填
+            # （与 Node cmdVerify 对齐；防导出物静默损坏/被外部改动后仍「验证通过」）
+            try:
+                with open(os.path.join(ws.root, relp), "r", encoding="utf-8") as f:
+                    actual = hashlib.sha256(f.read().encode("utf-8")).hexdigest()
+            except Exception:
+                continue
+            ledger = rec.get("file_hashes") or {}
+            rec["file_hashes"] = ledger
+            if ledger.get(kind) is None:
+                ledger[kind] = actual
+            elif ledger[kind] != actual:
+                issues.append(f"{kind} 内容哈希不符（疑似被改动/损坏）")
         # 双 ID 空间打通: manifest 键是分享链接 stem（token），云端缓存键是真实会话 ID。
         # 真实 cdp 模式下两者不同（mock 下重合所以旧 selftest 全绿）—— 只按 rec.id 找必然
         # 误报「云端清单中不存在该会话」把 verified 打回 exported。先按记录 ID 找，再按

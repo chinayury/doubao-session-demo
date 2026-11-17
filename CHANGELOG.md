@@ -9,6 +9,47 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮七（2026-11-18 晚间维护轮）· 错误分类重试 + 导出完整性哈希账本
+
+> 维护循环自动化轮（MAINTENANCE-CYCLE Phase A–I）：建仓推送 GitLab（yury/doubao-session-demo，project id=25，
+> main + tag v0.1.0 = 5563202 基线）、Issues 巡检（新仓库为空，如实记录）、第七轮同类项目调研
+> （[docs/同类项目可借鉴要点清单-增补-20261118-2.md](./docs/同类项目可借鉴要点清单-增补-20261118-2.md)：
+> 豆包域无新增高价值项目，两条可落地要点来自工程基础设施域）后按 P0/P1 落地。版本号保持锁定 v0.1.0。
+> 门禁与实测（2026-11-18 晚实跑，未实跑项如实标注）：
+> `node --check` SYNTAX_OK ×2；`py_compile` OK；`node doubao_session_tool.mjs selftest` **416 [OK] / 0 FAIL**
+> （19 步；静态 `check(` 397 项——docs_truth_check 口径）；`py -X utf8 doubao_gui/selftest.py`
+> **298 [OK] / 0 FAIL**（静态 288 项）；`node check_fe.mjs` FRONTEND_SYNTAX_OK（70,423 字符 / 1,937 行）；
+> `fe_idcheck` 157 键全解析；`fe_tabcheck` TABCHECK_OK（20 项）；`test_publish_unit` 131 项 PASS；
+> `smoke_serve` PASS；`smoke_tenant` TENANT SMOKE PASS；`smoke_gui` GUI SMOKE PASS；`dl_smoke` DL-SMOKE PASS；
+> `docs_truth_check` DOCS TRUTH OK。未实跑项（如实，与基线轮一致）：`test_publish_e2e.mjs/.py`、
+> `smoke_publish_serve.mjs`（需真实 WP/MinIO 外网）、`test_traversal_guard.mjs`（需发布配置）、
+> Docker 容器实跑（本机无 docker）、PyInstaller exe 重打包。
+
+#### 新增（双端同构；编号对照清单文档 §2）
+
+- **B1 爬取错误分类重试（P0，来源 apify/crawlee 错误处理模型；修复 BUGFIX 台账遗留 N10）**：
+  双端新增 `isDeterministicFetchError` / `is_deterministic_fetch_error` 判定——HTTP 403/404/410
+  （分享链接被撤销/失效/资源不存在）、策略拒绝（strict 白名单）、源不可用（「无法获取:」）、本地文件不存在
+  （Node ENOENT / Python FileNotFoundError）判**确定性**，`tryFetch`/`try_fetch` 1 次即抛「确定性失败（不重试）」
+  并携带真实尝试数；瞬态错误（超时/网络抖动/5xx/429）退避曲线与默认值**完全不变**（行为兼容）。
+  `cmdCrawl`/`cmd_crawl` 失败登记 `fetch_attempts` 改记真实尝试数（此前恒记 retries=5）。
+  selftest 双端各 +3 断言（确定性 1 次即抛 / 消息与尝试数 / 判定面）。
+- **B2 导出完整性哈希账本（P1，来源 restic `check --read-data` 完整性语义）**：
+  `cmdExport`/`cmd_export` 写盘时把 `.html`/`.md` 内容 sha256 钉入 `rec.file_hashes`（字段双端同名；
+  Node `node:crypto` / Python `hashlib`，均标准库零新依赖）；`cmdVerify`/`cmd_verify` 对每份导出文件重算
+  sha256 与账本比对，不符报 `内容哈希不符（疑似被改动/损坏）` 并挡回 `exported`（删除红线因此对被篡改
+  导出物同样生效）；legacy 记录（无账本）verify 就地回填，后续轮次即受保护。
+  selftest 双端各 +3 断言（账本钉入 / 篡改检出 / legacy 回填）。
+
+#### 修复与工程
+
+- 主文件头注修正：删除上游仓时代「构建产物勿直接编辑」的过时说明（本仓库主文件即唯一源码事实源，
+  与 README/ARCHITECTURE 约定一致），消除对后续维护轮的误导。
+- 新增项目级 `AGENTS.md`（维护循环参数表 + 项目覆盖约定，Phase A 体检产出）。
+- 新增 `docs/同类项目可借鉴要点清单-增补-20261118-2.md`（第七轮调研，含负清单与 P2 留档）。
+
+---
+
 ---
 
 ## [0.1.0] - 2026-11-18 · 全新基线

@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import (Workspace, read_links, parse_thread_page, block_view, render_html, render_md,
                   safe_filename, cmd_crawl, cmd_export, cmd_verify, cmd_delete, build_report,
-                  package_exports)
+                  package_exports, try_fetch)
 from mock import make_real_share_page, _tb, _think, MockCollector
 from pipeline import cmd_init, cmd_collect, cmd_batch, cmd_run_pipeline, load_batch_state, save_batch_state
 
@@ -56,12 +56,36 @@ def main():
     m = ws.load_manifest()
     check("4 条示例链接抓取成功", all(m[i]["status"] == "crawled" for i in ("cur001", "a001", "b002", "c003")))
     check("e005 失败登记重试队列", m["e005"]["status"] == "failed" and not m["e005"].get("raw_path"))
+    # 增补轮七 B1（借鉴 apify/crawlee 错误分类, 与 Node 端断言组对齐）: 确定性错误 1 次即抛不重试
+    from network import is_deterministic_fetch_error
+    det_calls = []
+    def det_fetcher(url):
+        det_calls.append(url)
+        raise RuntimeError("HTTP 404")
+    det_err = None
+    try:
+        try_fetch("https://www.doubao.com/thread/gone", retries=5, fetcher=det_fetcher)
+    except RuntimeError as e:
+        det_err = e
+    check("B1: 确定性 404 只尝试 1 次即抛（不盲重试 5 轮）", len(det_calls) == 1)
+    check("B1: 确定性失败消息与真实尝试数 fetch_attempts=1",
+          "确定性失败" in str(det_err) and getattr(det_err, "fetch_attempts", None) == 1)
+    check("B1: 判定面（403/410/无法获取 确定；500/网络抖动不确定）",
+          is_deterministic_fetch_error(RuntimeError("HTTP 403"))
+          and is_deterministic_fetch_error(RuntimeError("HTTP 410"))
+          and is_deterministic_fetch_error(RuntimeError("无法获取: x"))
+          and not is_deterministic_fetch_error(RuntimeError("HTTP 500"))
+          and not is_deterministic_fetch_error(RuntimeError("模拟网络抖动 #1")))
 
     print("===== 步骤 4  export =====")
     cmd_export(ws)
     m = ws.load_manifest()
     check("cur001/a001/b002 导出成功", all(m[i]["status"] == "exported" for i in ("cur001", "a001", "b002")))
     check("c003 截断页进入失败队列", m["c003"]["status"] == "failed" and "message_snapshot" in (m["c003"].get("last_error") or ""))
+    # 增补轮七 B2（借鉴 restic check --read-data 语义, 与 Node 端对齐）: 导出时钉入完整性哈希账本
+    check("B2: 导出钉入 file_hashes 账本（html+md 均为 64 位 sha256）",
+          re.fullmatch(r"[0-9a-f]{64}", (m["a001"].get("file_hashes") or {}).get("html", "")) is not None
+          and re.fullmatch(r"[0-9a-f]{64}", (m["a001"].get("file_hashes") or {}).get("md", "")) is not None)
 
     print("===== 步骤 5  真实分享页形态解析 =====")
     real_page = make_real_share_page({
@@ -147,6 +171,25 @@ def main():
     m = ws.load_manifest()
     check("cur001/a001 通过验证", all(m[i]["status"] == "verified" for i in ("cur001", "a001")))
     check("b002 计数不一致被标记", m["b002"]["status"] == "exported" and "消息数不一致" in (m["b002"].get("verify_note") or ""))
+    # 增补轮七 B2: verify 重算哈希比对 —— 篡改导出文件必须被检出（对象选 b002，不影响后续删除断言）
+    _b_md = os.path.join(ws.exportDir, safe_filename("qwen2.5-14b 部署调参笔记"),
+                         safe_filename("qwen2.5-14b 部署调参笔记") + ".md")
+    with open(_b_md, "r", encoding="utf-8") as f:
+        _b_body = f.read()
+    with open(_b_md, "w", encoding="utf-8", newline="\n") as f:
+        f.write(_b_body + "\n<!-- 模拟被外部改动 -->")
+    cmd_verify(ws)
+    m = ws.load_manifest()
+    check("B2: 篡改导出文件后 verify 报「内容哈希不符」",
+          m["b002"]["status"] == "exported" and "内容哈希不符" in (m["b002"].get("verify_note") or ""))
+    # B2: legacy 记录（无账本）verify 就地回填且仍通过
+    m["cur001"]["file_hashes"] = None
+    ws.save_manifest(m)
+    cmd_verify(ws)
+    m = ws.load_manifest()
+    check("B2: legacy 记录（无账本）verify 回填且仍通过",
+          re.fullmatch(r"[0-9a-f]{64}", (m["cur001"].get("file_hashes") or {}).get("html", "")) is not None
+          and m["cur001"]["status"] == "verified")
     check("白名单: 当前会话拒绝删除", cmd_delete(ws, target="cur001", yes=True) != 0)
     check("未过验证: 拒绝删除 b002", cmd_delete(ws, target="b002", yes=True) != 0)
     check("a001 删除成功", cmd_delete(ws, target="a001", yes=True) == 0)

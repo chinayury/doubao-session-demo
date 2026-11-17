@@ -236,7 +236,7 @@ COPY doubao_session_tool.mjs /app/doubao_session_tool.mjs
 COPY wordpress_publish.mjs /app/wordpress_publish.mjs
 ```
 
-服务器（172.16.15.83，/opt/doubao-session-tool）已于 2026-10-25 部署 v1.1.0（发布功能正式版）并验证：
+内网测试服务器（Docker 部署，/opt/doubao-session-tool）已于 2026-10-25 部署发布功能正式版并验证：
 容器内 CLI 全流水线发布 3 篇成功；控制台 `POST /api/publish` 登录→任务受理→执行全链路通过。
 若工作区没有已导出文档，任务会以「无可发布目标」结束——属正常现象。
 
