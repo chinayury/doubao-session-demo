@@ -1,0 +1,13 @@
+{
+  "version": "154.0.8037.92",
+  "zipName": "chrome-win64.zip",
+  "sha256": "b897ef3601c947ac0620c784556dec719ac602b0159ce105927acf645ee0f598",
+  "sizeBytes": 205614867,
+  "mirrorSources": [
+    {
+      "name": "备用镜像",
+      "url": ""
+    }
+  ],
+  "notes": "sha256/sizeBytes 由 scripts/make_browser_manifest.py 对官方 chrome-win64.zip 实测生成(2026-10-06, 来源 npmmirror 官方同步镜像, 字节数与镜像元数据一致); mirrorSources.url 填备用直链(内容必须与官方 zip 字节一致, 否则 SHA256 校验不过会自动弃用该源)。"
+}

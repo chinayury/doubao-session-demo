@@ -1,0 +1,16 @@
+# 统一换行符（A10）: 仓库脚本/配置一律 LF —— 容器内 entrypoint.sh 不再需要构建期 sed 去 CRLF 兜底，
+# Windows 开发机检出后同样保持 LF（避免 "bad interpreter" / "$'\r': command not found"）
+* text=auto
+*.sh text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.txt text eol=lf
+Dockerfile text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf

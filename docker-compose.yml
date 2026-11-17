@@ -1,0 +1,102 @@
+# 豆包会话工具 —— 完整版部署（Node + Chromium）
+#
+# 网络模式（两种，按需切换）:
+#  A) host 网络 + 默认回环绑定（默认）: 控制台与 noVNC 都只监听 127.0.0.1，必须配 SSH 隧道访问。
+#     最安全，推荐使用 —— 也是 BIND_HOST/NOVNC_BIND 不设置时的默认行为。
+#  B) host 网络 + 放开监听（显式开启）: 在 .env（参考 .env.sample）或 environment 里把 BIND_HOST
+#     改为 0.0.0.0，并在 ALLOW_HOST 填实际访问用的宿主机 IP/域名。容器与宿主机共享网络栈后，
+#     浏览器访问 http://<宿主机IP>:8788 即可。放开监听后控制台强制启用口令登录（绑 Cookie 会话），
+#     口令取自 DOUBAO_CONSOLE_PASSWORD，未设置则首次启动随机生成并打印在容器日志里；
+#     访问还需通过同源守卫（Host/Origin 白名单）与登录限流。⚠ 本工具能删真实会话、下载导出、
+#     以已登录身份操作，仍建议只用于可信内网，并在前面加 TLS（反代时置 TRUST_PROXY=1）。
+#     noVNC 登录画面（6080）的监听由 NOVNC_BIND 单独控制，默认回环 —— 放开控制台不会连带放开它。
+#
+# 非 root 运行: entrypoint 以 root 起步仅用于接管 /data 卷属主与清 X 锁，随后整体降权到
+# node(UID 1000) 运行 Xvfb/x11vnc/websockify/Chromium/node —— 容器内 `docker compose exec doubao id`
+# 应显示 1000:1000。纵深防御可选项（默认不启用，启用前请先在目标环境实测）:
+#   cap_drop: [ALL] + cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID]   # entrypoint 头部阶段所需
+#   security_opt: ["no-new-privileges:true"]                           # 未验证与 setpriv 降权的兼容性
+#   seccomp profile 放开 unshare(CLONE_NEWUSER) 后，可在 .env 设 CHROME_SANDBOX=1 启用 Chromium 真实沙箱
+services:
+  doubao:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: doubao-session-tool:latest
+    container_name: doubao-session-tool
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # 控制台监听地址。默认 127.0.0.1 = 只允许 SSH 隧道访问（最安全，S1: 不再把可删会话的控制台
+      # 默认暴露到全网段）。确需免隧道直连时，在 .env 里设 BIND_HOST=0.0.0.0（显式开启，自负其责）。
+      # HEALTHCHECK 探测地址运行期跟随该值（见 Dockerfile HEALTHCHECK 注释）。
+      BIND_HOST: "${BIND_HOST:-127.0.0.1}"
+      # 允许的 Host/Origin（逗号分隔）。BIND_HOST 放开监听时必填实际访问的 IP/域名（在 .env 里设），
+      # 否则同源守卫会 403。此前版本把具体内网 IP 硬编码提交进版本库，现改由 .env 提供（见 .env.sample）。
+      ALLOW_HOST: "${ALLOW_HOST:-}"
+
+      # ===== 访问控制 =====
+      # 控制台口令。留空（默认）时首次启动会随机生成一个并打印在容器日志里（docker compose logs），
+      # 同时把哈希存到 /data/doubao_workspace/.console_auth.json，重启不会换口令。
+      # 想自己指定口令，就在同目录的 .env 里写 CONSOLE_PASSWORD=你的口令（.env 不要提交到仓库）。
+      DOUBAO_CONSOLE_PASSWORD: "${CONSOLE_PASSWORD:-}"
+      # 逃生舱: 置 1 可显式放弃控制台鉴权（仅供本机调试，绝不要在放开监听时使用）。
+      # ⚠ 此前这里硬编码 "0"，.env 里设 1 不会生效 —— compose 只替换自己在文件里引用过的变量，
+      # 现改为从 .env 透传，entrypoint 的「生效配置」日志行可与之逐项比对。
+      INSECURE_NO_AUTH: "${INSECURE_NO_AUTH:-0}"
+      # 前置反向代理（Nginx/Traefik 等）终止 TLS 时置 1，让服务采信 X-Forwarded-Host/Proto。
+      # 直接访问时保持 0（同样从 .env 透传，不再是硬编码）。⚠ 安全前提（S2）: 置 1 时必须用
+      # 防火墙/安全组只允许反代连后端端口 —— 否则任何能直连后端的客户端都可伪造
+      # X-Forwarded-For/Host 绕过限流与同源守卫（服务端已按"取最右可信段"缓解，但前提是链路上
+      # 只有可信反代）。反代要把它自己的真实写入放在头的最右侧（追加语义: nginx 用
+      # $http_x_forwarded_host / $proxy_add_x_forwarded_for；覆盖语义只写一段同样成立），
+      # 客户端伪造的段只会留在最左。
+      TRUST_PROXY: "${TRUST_PROXY:-0}"
+      # noVNC（6080）监听地址，与控制台 BIND_HOST 解耦（S1）。默认 127.0.0.1（SSH 隧道访问）。
+      # 确需网段直连看登录画面时，在 .env 里设 NOVNC_BIND=0.0.0.0。
+      NOVNC_BIND: "${NOVNC_BIND:-127.0.0.1}"
+      # noVNC（6080）的口令。留空时若 NOVNC_BIND 放开监听，entrypoint 会自动生成 8 位口令：
+      # 启动日志只显前 3 位 + ***（mask_secret 脱敏）并提示口令位置，完整口令持久化到
+      # <workspace>/.vnc_password（600 权限，重启不变）；仅当生成失败才退回 -viewonly 只读兜底。
+      # 也可显式设置（RFB 协议限制最长 8 位，超出截断）。
+      VNC_PASSWORD: "${VNC_PASSWORD:-}"
+
+      # ===== 发布功能（publish 命令 / 控制台 POST /api/publish）=====
+      # 逐项透传给工具（同名环境变量优先于工作区 publish.json，见 docs/PUBLISH.md 与 .env.sample）。
+      DOUBAO_WP_URL: "${DOUBAO_WP_URL:-}"
+      DOUBAO_WP_USER: "${DOUBAO_WP_USER:-}"
+      DOUBAO_WP_APP_PASSWORD: "${DOUBAO_WP_APP_PASSWORD:-}"
+      DOUBAO_WP_STATUS: "${DOUBAO_WP_STATUS:-}"
+      DOUBAO_WP_EDITOR_TYPE: "${DOUBAO_WP_EDITOR_TYPE:-}"
+      DOUBAO_WP_CATEGORIES: "${DOUBAO_WP_CATEGORIES:-}"
+      DOUBAO_WP_TAGS: "${DOUBAO_WP_TAGS:-}"
+      DOUBAO_MINIO_ENDPOINT: "${DOUBAO_MINIO_ENDPOINT:-}"
+      DOUBAO_MINIO_BUCKET: "${DOUBAO_MINIO_BUCKET:-}"
+      DOUBAO_MINIO_AK: "${DOUBAO_MINIO_AK:-}"
+      DOUBAO_MINIO_SK: "${DOUBAO_MINIO_SK:-}"
+      DOUBAO_MINIO_PREFIX: "${DOUBAO_MINIO_PREFIX:-}"
+      DOUBAO_MINIO_PUBLIC_BASE: "${DOUBAO_MINIO_PUBLIC_BASE:-}"
+      DOUBAO_ALLOW_PRIVATE_IMAGES: "${DOUBAO_ALLOW_PRIVATE_IMAGES:-}"
+      # 图片落点路由（imageTarget）: auto=私密文档(status=private)走 WP 媒体库（或私有桶预签名）、
+      # 公开文档走 MinIO 匿名直链；也可强制 wp-media|minio（详见 .env.sample）。
+      DOUBAO_IMAGE_TARGET: "${DOUBAO_IMAGE_TARGET:-}"
+      # MinIO 桶未开匿名读时置 true: 跳过匿名探测/复核，正文图片 URL 改为短时效预签名链接。
+      DOUBAO_MINIO_PRIVATE_BUCKET: "${DOUBAO_MINIO_PRIVATE_BUCKET:-}"
+      # 预签名 URL 有效期（秒，60~604800，默认 3600）。
+      DOUBAO_MINIO_PRESIGN_EXPIRES_SEC: "${DOUBAO_MINIO_PRESIGN_EXPIRES_SEC:-}"
+      # publish.json 凭据加密的主口令: 设了它，容器内首次 publish 会把明文 publish.json
+      # 迁移为加密的 publish.json.enc（明文删除）。主口令丢失则加密配置无法恢复。
+      DOUBAO_PUBLISH_MASTER_KEY: "${DOUBAO_PUBLISH_MASTER_KEY:-}"
+      # 可选：指定端口（同时改 command 里的 --port）
+      # CHROME_PATH: /usr/local/bin/chrome-wrapper
+    volumes:
+      # 工作区、登录态 Cookie、口令哈希、导出结果都持久化在这里（务必保留，删了要重新扫码登录）。
+      # ⚠ 安全（S3）: 本目录内容等同账号凭据 —— chrome-profile/ 是豆包登录 Cookie，
+      # .console_auth.json 是控制台口令哈希，已列入 .gitignore（连同 data/ 整体）防止入库；
+      # 容器内 entrypoint 启动时会接管属主（chown node:node）并对这两处收紧权限（700/600），
+      # 之后全部进程以 node(UID 1000) 运行。不要把该目录拷给他人。
+      - ./data:/data
+    command: ["serve", "--port", "8788", "--workspace", "/data/doubao_workspace", "--no-open"]
+    # 容器内 Chrome 体积较大，给足共享内存，避免页面崩溃
+    shm_size: "1gb"

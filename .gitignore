@@ -1,0 +1,111 @@
+# 运行时生成的工作区（本地/容器默认名）
+doubao_workspace/
+
+# 专属 Chrome profile（含登录 Cookie —— 等同账号凭据，勿入库勿外传；覆盖任意层级，含多账号目录）
+**/chrome-profile/
+
+# 容器/部署数据目录（S3）: docker-compose 把 ./data 挂载为 /data，
+# 登录 Cookie、.console_auth.json 口令哈希、导出结果都落在这里 —— 一次 git add -A 就会全部入库
+data/
+
+# 控制台口令相关（等同凭据，安全评审 S1）: .console_auth.json 为哈希；
+# .console_auth.json.plain 是 serve 自动生成口令时的【明文】落盘文件 —— 绝不能入库
+.console_auth.json
+.console_auth.json.plain
+
+# serve 引导产生的用户库与审计留痕（用户名/email/scrypt 哈希/登录 IP/操作记录），
+# --workspace 指向仓库内任意路径时都会生成在 Git 视野内 —— 规则不带路径锚点以覆盖任意位置
+users.json
+audit.jsonl
+settings.json
+tasks.json
+
+# 本地环境变量（compose 从中读取口令等敏感值，仅提交 .env.sample）
+.env
+
+# 发布配置（WordPress 应用密码 + MinIO Secret Key —— 等同凭据；加密版 publish.json.enc 同理）
+publish.json
+publish.json.enc
+
+# noVNC 自动生成口令的落盘文件（等同凭据）
+.vnc_password
+
+# Python 单机版浏览器运行时懒下载目录（含 200MB 级 chrome 解压产物）
+runtime/
+
+# PyInstaller 打包产物（几十 MB，构建时可再生）
+doubao_gui/dist/
+doubao_gui/build/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# ===== 本地备份/散落文件（不随仓库分发）=====
+*.bak
+*.bak-*
+
+# ===== 发布产物（一次 git add -A 就会把 200MB+ 的 chrome 官方包提交进库）=====
+release/
+*.tgz
+
+# ===== 根目录散落的调研/调试残留（非项目文件）=====
+# 说明: /*.txt 锚定根目录，但 requirements.txt 是正式依赖声明，必须保留入库
+/*.txt
+!/requirements.txt
+/*.html
+/cfx_*      # cfx_*: 调研 nodejs-puppeteer 项目时的抓取与笔记残留
+/nk_*       # nk_*: 同类
+/pyi_*      # pyi_*: PyInstaller 源码调研残留
+cip.rst
+opmode.rst
+usage.rst
+wtgw.rst
+/bf.ts
+/t1.ts
+jsdelivr.json
+/fetch.py
+/ghdir.py
+/ghtree.py
+/grep.py
+/jsd.py
+/meta.py
+/meta2.py
+/parse.py
+/ctx.py
+/treeparse.py
+/test_parse.mjs
+/test_parse2.mjs
+/pr_readme.md   # 调研 pr_readme 时抓取的第三方 README
+# 破损重定向留下的垃圾文件（内容均为 selftest 输出碎片）
+/never
+/ok')
+# 2026-10 调研残留（steel-browser 源码与拆解、归档草稿等，约 154MB，与交付物无关）
+/steel*     # steel.tgz / steel-src/ / steel_*.ts / steel_dockerfile / steel_docker_compose.yml
+/_scratch_archive/
+/tmp-repo-research/
+/.research/
+/.dig/
+/.tmp_*/
+/-p/
+/ab_tree.json;
+/8}
+/$null      # PowerShell `> $null` 误生成的文件
+
+# 自测/冒烟产物
+selftest_result.txt
+.gh_test.json
+# 功能覆盖报告（node scripts/feature_runner.mjs 生成，随时可再生）
+reports/
+
+# build_concat 构建落款（本地构建状态: 上次成功构建时主文件与 src/ 的 sha256，
+# 用于 fail-closed 方向判定「主文件被直改」还是「src 正常前移」；随时可删，删后按旧语义逐字比对）
+.concat_state.json
+
+# ===== 本地代理/IDE 工作目录（含会话记录，不入库）=====
+.zcode/
+.trae/
+
+# 系统杂项
+Thumbs.db
+Desktop.ini

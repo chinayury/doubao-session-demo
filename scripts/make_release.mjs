@@ -1,0 +1,191 @@
+// make_release.mjs —— 把 Node 单文件版打成 release zip（零第三方依赖）
+// 收录: doubao_session_tool.mjs / wordpress_publish.mjs / check_fe.mjs / 文档 / docker 部署件 /
+//       scripts 门禁套件（发布门禁 + 冒烟 + 文档门禁，zip 里带的测试必须与交付物同版本）/
+//       构建件（spec/bat/manifest 生成器）/ doubao_gui Python 单机版源码
+// 目标: zip 解压后按 README 的 `cp .env.sample .env` + `docker compose up -d` 能直接跑起来。
+//
+// 明确不收: release/（发布产物自身，含 218MB chrome 包）、doubao_gui/dist/、runtime/、
+//           *.bak*、doubao_workspace/、.zcode/、.trae/、selftest_result.txt（源码方式跑
+//           doubao_gui.py --selftest 会把自测输出写到 doubao_gui/ 根，属本地产物不入包）、
+//           src/ 与 templates/（Node 源码与控制台模板 —— 交付契约是「构建产物拷走即用」，
+//           zip 里的 doubao_session_tool.mjs 就是 scripts/build_concat.mjs 的产物；要改代码
+//           请取仓库完整源码，改 src/ 后构建再打包）——
+//           这些要么是构建产物，要么含凭据/会话记录，要么不属于交付契约。
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, "..");
+const VERSION = (fs.readFileSync(path.join(ROOT, "doubao_session_tool.mjs"), "utf8").match(/const TOOL_VERSION = "([^"]+)"/) || [])[1];
+if (!VERSION) { console.error("VERSION_NOT_FOUND"); process.exit(1); }
+
+// 单文件（逐个校验存在性，缺失即 MISS 退出）
+const INCLUDE_FILES = [
+  "doubao_session_tool.mjs",
+  "wordpress_publish.mjs",
+  "check_fe.mjs",
+  "README.md",
+  "CHANGELOG.md",
+  "ARCHITECTURE.md",
+  "SECURITY.md",
+  "requirements.txt",
+  "Dockerfile",
+  "docker-compose.yml",
+  ".env.sample",
+  ".gitignore",
+  ".gitattributes",
+  ".dockerignore",
+  "docker/entrypoint.sh",
+  // 发布门禁三件套 + 发布引擎离线单测（zip 里交付的 wordpress_publish.mjs 必须带同版本测试）
+  "scripts/smoke_publish_serve.mjs",
+  "scripts/test_publish_e2e.mjs",
+  "scripts/test_traversal_guard.mjs",
+  "scripts/test_publish_unit.mjs",
+  "scripts/docs_truth_check.mjs",
+  // 冒烟/前端门禁
+  "scripts/smoke_serve.mjs",
+  "scripts/smoke_tenant.mjs",
+  "scripts/fe_idcheck.mjs",
+  "scripts/fe_tabcheck.mjs",
+  "scripts/make_browser_manifest.py",
+  "scripts/build_exe.bat",
+  "scripts/make_release.mjs", // 自身: 下一个版本直接用 zip 里的脚本再造包
+];
+// 目录（递归收录全部文件；dist/ 与 __pycache__ 等构建产物按需过滤）
+const INCLUDE_DIRS = [
+  "docs/",
+  "doubao_gui/",
+];
+
+// 目录递归时的排除规则（路径分隔符统一成 / 后匹配）:
+//   dist/build/__pycache__ 构建产物 · runtime/ 懒下载产物 · 工作区/IDE 目录 · *.bak* 本地备份 ·
+//   selftest_result.txt 本地自测产物（源码方式跑 doubao_gui.py --selftest 会写到 doubao_gui/ 根）
+const DIR_EXCLUDE = /(^|\/)(dist|build|__pycache__|runtime|doubao_workspace|\.zcode|\.trae|release)(\/|$)|(^|\/)selftest_result\.txt$|\.bak/;
+
+function walkDir(relDir) {
+  const absDir = path.join(ROOT, relDir);
+  if (!fs.existsSync(absDir)) { console.error("MISS " + relDir); process.exit(1); }
+  const out = [];
+  const stack = [relDir];
+  while (stack.length) {
+    const rel = stack.pop();
+    for (const name of fs.readdirSync(path.join(ROOT, rel)).sort()) {
+      const child = rel + name;
+      const st = fs.statSync(path.join(ROOT, child));
+      if (st.isDirectory()) {
+        if (!DIR_EXCLUDE.test(child.replace(/\\/g, "/") + "/")) stack.push(child + "/");
+      } else if (!DIR_EXCLUDE.test(child.replace(/\\/g, "/"))) {
+        out.push(child);
+      }
+    }
+  }
+  return out.sort();
+}
+
+const entries = [];
+for (const rel of INCLUDE_FILES) {
+  const abs = path.join(ROOT, rel);
+  if (!fs.existsSync(abs)) { console.error("MISS " + rel); process.exit(1); }
+  entries.push({ rel, data: fs.readFileSync(abs), mtime: fs.statSync(abs).mtime });
+}
+for (const dir of INCLUDE_DIRS) {
+  for (const rel of walkDir(dir)) {
+    entries.push({ rel, data: fs.readFileSync(path.join(ROOT, rel)), mtime: fs.statSync(path.join(ROOT, rel)).mtime });
+  }
+}
+
+const outDir = path.join(ROOT, "release");
+fs.mkdirSync(outDir, { recursive: true });
+const out = path.join(outDir, `doubao-session-tool-v${VERSION}.zip`);
+if (fs.existsSync(out)) fs.rmSync(out);
+
+// 最小 ZIP 写入器（store 不压缩，零依赖）:
+//   选 store 而非 deflate 是刻意为之 —— 收录件以文本为主（Node 单文件已含 36KB 内嵌前端），
+//   deflate 收益有限，而 store 让 CRC/大小校验直观、写入路径最短；Node 单文件本身已足够小。
+//   文件名编码与主文件 doubao_session_tool.mjs 的 buildZip 保持一致（见下方 0x0800/0x7075）:
+//   早期版本只写 UTF-8 字节却不置 bit11、也没有 0x7075 Unicode Path Extra Field，
+//   老解压工具（部分 Windows 资源管理器版本、非 UTF-8 locale 下的 Python zipfile）会把
+//   docs/ 下的中文文件名解成乱码。
+function crc32(buf) {
+  let c, crc = 0xffffffff;
+  for (let n = 0; n < buf.length; n++) {
+    c = (crc ^ buf[n]) & 0xff;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crc = c ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** DOS 时间戳的日期域只有 7 位年份（1980..2107）。直接 `(year-1980)<<9` 遇到 1980 年之前的
+ *  mtime 会下溢成垃圾日期（zip 里显示 2099 之类）。此处显式钳制（逻辑同主文件 dosDateField）。 */
+function dosDateField(dt) {
+  let y = dt.getFullYear();
+  if (y < 1980) y = 1980;
+  if (y > 2107) y = 2107;
+  const m = Math.min(12, Math.max(1, dt.getMonth() + 1));
+  const d = Math.min(31, Math.max(1, dt.getDate()));
+  return (((y - 1980) << 9) | (m << 5) | d) & 0xffff;
+}
+
+/** Info-ZIP Unicode Path Extra Field（0x7075）: version(1) + 文件名 CRC32(4) + UTF-8 名。
+ *  通用头里的 bit11 只对「认识这个标志位」的解压软件有效，老工具会忽略它把中文名解成乱码。
+ *  再写一份 0x7075 就是双保险: 两类实现各有一路能拿到正确文件名。
+ *  （逻辑照搬自主文件 doubao_session_tool.mjs 的 zipUnicodePathExtra，保持两端产物一致。） */
+const ZIP_EXTRA_UNICODE_PATH = 0x7075;
+function zipUnicodePathExtra(nameBuf) {
+  const extra = Buffer.alloc(9 + nameBuf.length);
+  extra.writeUInt16LE(ZIP_EXTRA_UNICODE_PATH, 0);
+  extra.writeUInt16LE(5 + nameBuf.length, 2); // 数据体长度 = 版本 1 + crc 4 + 名
+  extra.writeUInt8(1, 4); // 版本
+  extra.writeUInt32LE(crc32(nameBuf), 5); // 原文件名的 CRC32
+  nameBuf.copy(extra, 9);
+  return extra;
+}
+
+const locals = [], central = [];
+let offset = 0;
+for (const e of entries) {
+  const nameBuf = Buffer.from(`doubao-session-tool-v${VERSION}/${e.rel}`, "utf8");
+  const crc = crc32(e.data);
+  const dt = e.mtime || new Date();
+  const dosTime = ((dt.getHours() << 11) | (dt.getMinutes() << 5) | (dt.getSeconds() >> 1)) & 0xffff;
+  const dosDate = dosDateField(dt);
+  const extra = zipUnicodePathExtra(nameBuf);
+
+  const lh = Buffer.alloc(30);
+  lh.writeUInt32LE(0x04034b50, 0);
+  lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6); lh.writeUInt16LE(0, 8); // bit11: 文件名是 UTF-8
+  lh.writeUInt16LE(dosTime, 10); lh.writeUInt16LE(dosDate, 12);
+  lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(e.data.length, 18); lh.writeUInt32LE(e.data.length, 22);
+  lh.writeUInt16LE(nameBuf.length, 26); lh.writeUInt16LE(extra.length, 28);
+  locals.push(lh, nameBuf, extra, e.data);
+  const ch = Buffer.alloc(46);
+  ch.writeUInt32LE(0x02014b50, 0);
+  ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(0, 10);
+  ch.writeUInt16LE(dosTime, 12); ch.writeUInt16LE(dosDate, 14);
+  ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(e.data.length, 20); ch.writeUInt32LE(e.data.length, 24);
+  ch.writeUInt16LE(nameBuf.length, 28); ch.writeUInt16LE(extra.length, 30); ch.writeUInt16LE(0, 32);
+  ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36); ch.writeUInt32LE(0, 38);
+  ch.writeUInt32LE(offset, 42);
+  central.push(ch, nameBuf, extra);
+  offset += lh.length + nameBuf.length + extra.length + e.data.length;
+}
+const cdBuf = Buffer.concat(central);
+const end = Buffer.alloc(22);
+end.writeUInt32LE(0x06054b50, 0);
+end.writeUInt16LE(0, 4); end.writeUInt16LE(0, 6);
+end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+end.writeUInt32LE(cdBuf.length, 12); end.writeUInt32LE(offset, 16); end.writeUInt16LE(0, 20);
+fs.writeFileSync(out, Buffer.concat([...locals, cdBuf, end]));
+
+const md5 = crypto.createHash("md5").update(fs.readFileSync(out)).digest("hex");
+const srcMd5 = crypto.createHash("md5").update(fs.readFileSync(path.join(ROOT, "doubao_session_tool.mjs"))).digest("hex");
+console.log(`RELEASE_OK v${VERSION}`);
+console.log(`zip: ${out}`);
+console.log(`zip md5: ${md5}`);
+console.log(`zip bytes: ${fs.statSync(out).size}`);
+console.log(`src md5: ${srcMd5}`);
+console.log(`entries: ${entries.length}`);
+for (const e of entries) console.log("  " + e.rel + "  " + e.data.length + " B");
