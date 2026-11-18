@@ -443,3 +443,40 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | `smoke_serve` / `smoke_tenant` / `smoke_gui` / `dl_smoke` | PASS ×4 |
 | `docs_truth_check` | DOCS TRUTH OK（mjs 12,953 行 / 783,333 B；CONSOLE_HTML 1,937 行 / 113,090 字符；docs_md 19） |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve（需真实 WP/MinIO）、test_traversal_guard（需发布配置）、Docker 实跑、exe 重打包 |
+
+---
+
+## 15. 增补轮八（2026-11-19 晚间维护轮，同版本 v0.1.0）· 定时发布状态行修复 + 时区可见性 + LICENSE
+
+> 维护循环自动化轮。调研清单：[同类项目可借鉴要点清单-增补-20261119.md](./同类项目可借鉴要点清单-增补-20261119.md)
+> （调度时区 / 文件锁两轴；来源 node-cron·croniter 时区约定、proper-lockfile 印证）。
+
+### 15.1 修复（P0）
+
+- **定时发布状态行 nextRunAt 取值修复**：`renderSchedule` 此前误读 `sch.nextRunAt`（接口把 nextRunAt 放响应
+  顶层）→「下次发布 -」、第六轮倒计时从未实际生效。修复为四参传值（`sch, nextRunAt, tzName, tzOffset`），
+  GET/POST 两调用点取 `res.data` 顶层；selftest 静态回归锚点防回归。
+
+### 15.2 新增（P1）
+
+- **服务器时区可见性**：`serveScheduleServerTz()`（时区名 + UTC±HH:MM）；schedule GET/POST 响应附
+  `serverTz`/`serverTzOffset`；控制台状态行追加「· 服务器时区 …」（Docker 默认 UTC 语义不再含混）。
+  零新 id / 零依赖。
+
+### 15.3 工程与交付
+
+- **LICENSE（GPLv3）落位**：AGENTS.md 参数表记载 GPL 而文件自基线起缺失，本轮体检补齐；
+  `make_release.mjs` INCLUDE_FILES 收录 LICENSE（发布包随附许可证，GPL 分发要求）。
+
+### 15.4 门禁实测（2026-11-19 晚实跑）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node --check` | SYNTAX_OK |
+| `node doubao_session_tool.mjs selftest` | **419 [OK] / 0 FAIL**（19 步；静态 `check(` 400 项） |
+| `py -X utf8 doubao_gui/selftest.py` | **298 [OK] / 0 FAIL**（Python 侧零改动回归） |
+| `check_fe` / `fe_idcheck` / `fe_tabcheck` | FRONTEND_SYNTAX_OK / 157 键全解析 / TABCHECK_OK |
+| `test_publish_unit` | 131 项 PASS |
+| `smoke_serve` / `smoke_tenant` / `smoke_gui` / `dl_smoke` | PASS ×4 |
+| `docs_truth_check` | DOCS TRUTH OK（mjs 12,983 行 / 785,976 B；docs_md 20） |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve（需真实 WP/MinIO）、test_traversal_guard（需发布配置）、Docker 实跑、exe 重打包 |

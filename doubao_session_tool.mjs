@@ -5837,6 +5837,19 @@ export async function cmdSelftest() {
       check("定时发布路由: admin GET 默认 enabled:false 且 nextRunAt=null",
         sched0.status === 200 && sched0Body.ok === true && sched0Body.schedule.enabled === false && sched0Body.nextRunAt === null,
         `HTTP ${sched0.status} ${JSON.stringify(sched0Body).slice(0, 200)}`);
+      // 增补轮八 B1: GET/POST 响应附服务器时区（dailyTime 按服务器本地时区解释——Docker 默认 UTC，UI 必须可见）
+      check("定时发布路由: GET 响应附 serverTz/serverTzOffset（名称非空且偏移为 UTC±HH:MM 形态）",
+        typeof sched0Body.serverTz === "string" && sched0Body.serverTz.length > 0
+        && /^UTC[+-]\d{2}:\d{2}$/.test(String(sched0Body.serverTzOffset || "")),
+        `tz=${sched0Body.serverTz}/${sched0Body.serverTzOffset}`);
+      check("定时发布路由: GET 响应 serverTz 偏移与 new Date().getTimezoneOffset() 换算一致",
+        (() => { const off = -new Date().getTimezoneOffset(); const ao = Math.abs(off);
+          const want = `UTC${off >= 0 ? "+" : "-"}${String(Math.floor(ao / 60)).padStart(2, "0")}:${String(ao % 60).padStart(2, "0")}`;
+          return sched0Body.serverTzOffset === want; })());
+      // 增补轮八 B1 静态回归锚点: 前端必须从响应顶层取 nextRunAt/时区传给 renderSchedule
+      // （修复前误读 sch.nextRunAt 恒 undefined —— 「下次发布 -」且倒计时永不显示）
+      const feSchedOk = CONSOLE_HTML.includes("renderSchedule(res.data.schedule || {}, res.data.nextRunAt, res.data.serverTz, res.data.serverTzOffset)");
+      check("定时发布前端: renderSchedule 从响应顶层取 nextRunAt 与时区（静态锚点防回归）", feSchedOk);
       for (const badBody of [{ dailyCount: 51 }, { dailyTime: "25:00" }]) {
         const badRes = await userRoute("/api/publish/schedule", badBody, admCookie);
         check(`定时发布路由: admin POST 非法值 ${JSON.stringify(badBody)} → 400`, badRes.status === 400, `HTTP ${badRes.status} ${(badRes.body || "").slice(0, 120)}`);
@@ -8884,22 +8897,23 @@ const CONSOLE_HTML = [
   '    if (hr < 48) return "（剩 " + hr + " 小时）";',
   '    return "（剩 " + Math.floor(hr / 24) + " 天）";',
   '  }',
-  '  function renderSchedule(sch) {',
+  '  function renderSchedule(sch, nextRunAt, tzName, tzOffset) { // 增补轮八 B1: nextRunAt/时区取自响应顶层（此前误读 sch.nextRunAt 恒 undefined）',
   '    el.schedEnabled.checked = !!(sch && sch.enabled);',
   '    el.schedDailyCount.value = String((sch && sch.dailyCount) || 1);',
   '    el.schedDailyTime.value = (sch && sch.dailyTime) || "09:00";',
   '    el.schedStartDate.value = (sch && sch.startDate) || "";',
   '    var lastRun = (sch && sch.lastRunDate) ? " · 上次触发 " + sch.lastRunDate : "";',
+  '    var tzTip = tzName ? " · 服务器时区 " + tzName + (tzOffset || "") : "";',
   '    el.schedStatus.textContent = (sch && sch.enabled)',
-  '      ? "下次发布 " + fmtNextRun(sch.nextRunAt) + fmtCountdown(sch.nextRunAt) + "（每日 " + (sch.dailyCount || 1) + " 篇）" + lastRun',
-  '      : "定时发布未启用";',
+  '      ? "下次发布 " + fmtNextRun(nextRunAt) + fmtCountdown(nextRunAt) + "（每日 " + (sch.dailyCount || 1) + " 篇）" + lastRun + tzTip',
+  '      : "定时发布未启用" + tzTip;',
   '  }',
   '  function loadSchedule() {',
   '    fetch("/api/publish/schedule", { cache: "no-store" })',
   '      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, data: j }; }); })',
   '      .then(function (res) {',
   '        if (res.status !== 200 || !res.data.ok) { el.schedStatus.textContent = "定时设置加载失败: " + failMsg(res); return; }',
-  '        renderSchedule(res.data.schedule || {});',
+  '        renderSchedule(res.data.schedule || {}, res.data.nextRunAt, res.data.serverTz, res.data.serverTzOffset);',
   '      })',
   '      .catch(function () { el.schedStatus.textContent = "定时设置加载失败（服务未响应）"; });',
   '  }',
@@ -8913,7 +8927,7 @@ const CONSOLE_HTML = [
   '      startDate: el.schedStartDate.value || "",',
   '    }).then(function (res) {',
   '      if (res.status !== 200 || !res.data.ok) { el.schedStatus.textContent = "保存失败: " + failMsg(res); return; }',
-  '      renderSchedule(res.data.schedule || {});',
+  '      renderSchedule(res.data.schedule || {}, res.data.nextRunAt, res.data.serverTz, res.data.serverTzOffset);',
   '    }).catch(function (e) { el.schedStatus.textContent = "保存异常: " + e; })',
   '      .then(function () { el.btnSchedSave.disabled = false; });',
   '  });',
@@ -11593,7 +11607,8 @@ async function serveRouteInner(req, res, u) {
     if (!isAdmin) return serveJson(res, 403, { ok: false, error: "定时发布设置仅限管理员（发布目标为共享博客）" });
     if (method === "GET") {
       const ps = settingsState.store.publishSchedule;
-      return serveJson(res, 200, { ok: true, schedule: ps, nextRunAt: serveScheduleNextRunAt(ps) });
+      const tz = serveScheduleServerTz();
+      return serveJson(res, 200, { ok: true, schedule: ps, nextRunAt: serveScheduleNextRunAt(ps), serverTz: tz.name, serverTzOffset: tz.offset });
     }
     if (method !== "POST") return notAllowed();
     if (serveSubmitBlocked(res)) return;
@@ -11628,7 +11643,10 @@ async function serveRouteInner(req, res, u) {
     saveSettingsStore(serveState.root);
     auditRecord(serveState.root, { user: identity ? identity.id : "-", action: "settings.publish_schedule", target: "settings.json", ip: authClientIp(req), error: `enabled=${next.enabled},dailyCount=${next.dailyCount},dailyTime=${next.dailyTime},startDate=${next.startDate || "-"}` });
     log.info(`[serve] publish/schedule: 定时发布设置已更新（enabled=${next.enabled}，每日 ${next.dailyCount} 篇 @ ${next.dailyTime}，startDate=${next.startDate || "不限"}）`);
-    return serveJson(res, 200, { ok: true, schedule: settingsState.store.publishSchedule, nextRunAt: serveScheduleNextRunAt(settingsState.store.publishSchedule) });
+    {
+      const tz = serveScheduleServerTz();
+      return serveJson(res, 200, { ok: true, schedule: settingsState.store.publishSchedule, nextRunAt: serveScheduleNextRunAt(settingsState.store.publishSchedule), serverTz: tz.name, serverTzOffset: tz.offset });
+    }
   }
 
   /* ---- WordPress 栏目（publish-categories）: 管理员操作，现场拉取 + 回写缓存 ---- */
@@ -12226,6 +12244,18 @@ function serveScheduleNextRunAt(ps) {
   }
   const d = new Date(`${date}T${daily}:00`); // 无时区后缀按本地时区解析
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** 服务器时区信息（增补轮八 B1）: dailyTime 按「服务器本地时区」解释——Docker 默认 UTC，
+ *  用户设 09:00 实际可能是北京时间 17:00；接口返回时区名与 UTC 偏移，前端状态行显式提示。 */
+function serveScheduleServerTz() {
+  const now = new Date();
+  const off = -now.getTimezoneOffset(); // 分钟，东区为正
+  const ao = Math.abs(off);
+  const offset = `UTC${off >= 0 ? "+" : "-"}${String(Math.floor(ao / 60)).padStart(2, "0")}:${String(ao % 60).padStart(2, "0")}`;
+  let name = "UTC";
+  try { name = Intl.DateTimeFormat().resolvedOptions().timeZone || name; } catch { /* 极端环境无 Intl 时区 */ }
+  return { name, offset };
 }
 
 /** 读栏目缓存 <工作区>/publish_categories.json；缺文件/损坏/形状不对 → null */

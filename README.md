@@ -24,12 +24,12 @@ probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **42 条路由**（口径「路径判定分支去重」：`serveRouteInner` 34 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 397 项
-（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言），本会话实跑 **416 项 OK / 0 FAIL**——
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 400 项
+（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言），本会话实跑 **419 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
 Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check 口径含 `def check(` 定义行，
 「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **298 项 OK / 0 FAIL**）、
-主文件 12,953 行 / 783,333 字节、内嵌前端 CONSOLE_HTML 1,937 行 / 113,090 字符。
+主文件 12,983 行 / 785,976 字节、内嵌前端 CONSOLE_HTML 1,938 行 / 113,389 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-18 实跑 416 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-19 实跑 419 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -306,6 +306,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261111.md](./docs/同类项目可借鉴要点清单-增补-20261111.md) | 第四轮增量调研（2026-11-11，聚焦豆包域新工具与既有基线未覆盖项目） |
 | [docs/同类项目可借鉴要点清单-增补-20261117.md](./docs/同类项目可借鉴要点清单-增补-20261117.md) | 增补轮三两阶段调研（10 组角度 / 27 候选实测 → 6 入围 → 24 条要点：P0×5 / P1×12 / P2×5 / 负清单 4；入围 chatgpt-exporter / sharextract / doubao2api / doubao-playwright-skill / block-runner / bull-board）；落地对照见该清单 §6 与 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md) §10 |
 | [docs/同类项目可借鉴要点清单-增补-20261118.md](./docs/同类项目可借鉴要点清单-增补-20261118.md) | 增补轮四两阶段调研（6 组新角度 / 12 候选实测 → 6 入围 → 22 条要点：P0×6 / P1×3 / P2×9 / 负清单 6 / 印证 4；入围 ntfy / restic / MiniSearch / Cronicle / Pagefind / VESTI + 豆包域新项目 doubao_export / kb_export / doubao-chat-exporter / doubao-batch-delete）；落地对照见该清单 §六（N1 任务通知 / N2 下载包保留 / N3 多词搜索 / N4 豆包协议知识库 / N5 体积护栏 / N6 倒计时） |
+| [docs/同类项目可借鉴要点清单-增补-20261119.md](./docs/同类项目可借鉴要点清单-增补-20261119.md) | 第八轮·调度时区与文件锁语义轴（node-cron/croniter 时区约定 → 服务器时区可见性；proper-lockfile → 账号锁印证；自检挖出定时发布 nextRunAt 取值缺陷并修复，B1+P0/B2+P1） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
@@ -329,17 +330,18 @@ doubao-session-demo/
 **v0.1.0**（2026-11-18 全新基线，版本号锁定 v0.1.0、按同版本增补演进）。三种形态（Node CLI + 控制台 /
 Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解析 → 渲染 → 验证 → 清理）+
 发布链路（WordPress 区块 + MinIO 图片转存）；访问控制 L0–L4 五层、租户用户体系与操作审计内置；
-任务通知 webhook（ntfy/JSON）、下载包保留策略、台账多词搜索、导出物聚合统计、定时发布倒计时、
-爬取错误分类重试（确定性 403/404/410 不盲重试）、导出完整性哈希账本（verify 防篡改/损坏检测）内置。
+任务通知 webhook（ntfy/JSON）、下载包保留策略、台账多词搜索、导出物聚合统计、定时发布倒计时（状态行
+显式标注服务器时区——Docker 默认 UTC 时的 09:00 语义不再含混）、爬取错误分类重试（确定性 403/404/410
+不盲重试）、导出完整性哈希账本（verify 防篡改/损坏检测）内置。许可证 GPLv3（根目录 LICENSE）。
 功能面的排查修复与优化记录见 [docs/BUGFIX-v0.1.0.md](./docs/BUGFIX-v0.1.0.md) 与
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
 门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **416 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项断言）；
+`node doubao_session_tool.mjs selftest` **419 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项断言）；
 `py -X utf8 doubao_gui/selftest.py` **298 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
-`node check_fe.mjs` FRONTEND_SYNTAX_OK（70,423 字符 / 1,937 行）；`node scripts/fe_idcheck.mjs` 157 键全解析；
+`node check_fe.mjs` FRONTEND_SYNTAX_OK（70,722 字符 / 1,938 行）；`node scripts/fe_idcheck.mjs` 157 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；
 `node scripts/smoke_tenant.mjs` **TENANT SMOKE PASS**；`py -X utf8 doubao_gui/smoke_gui.py` GUI SMOKE PASS；

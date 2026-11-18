@@ -9,6 +9,40 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮八（2026-11-19 晚间维护轮）· 定时发布状态行修复 + 服务器时区可见性 + LICENSE 落位
+
+> 维护循环自动化轮。第七轮清单 + 本轮第八轮调研
+> （[docs/同类项目可借鉴要点清单-增补-20261119.md](./docs/同类项目可借鉴要点清单-增补-20261119.md)：
+> 定时调度时区语义 / 文件锁语义两轴）后落地。版本号保持锁定 v0.1.0。
+> 门禁与实测（2026-11-19 晚实跑）：`node --check` SYNTAX_OK；
+> `node doubao_session_tool.mjs selftest` **419 [OK] / 0 FAIL**（19 步；静态 `check(` 400 项——docs_truth_check 口径）；
+> `py -X utf8 doubao_gui/selftest.py` **298 [OK] / 0 FAIL**（Python 侧本轮零改动，回归确认）；
+> `check_fe` / `fe_idcheck` 157 键 / `fe_tabcheck` TABCHECK_OK / `test_publish_unit` 131 项 /
+> `smoke_serve` / `smoke_tenant` / `smoke_gui` / `dl_smoke` / `docs_truth_check` 全绿。
+> 未实跑项（如实，同前轮）：test_publish_e2e ×2、smoke_publish_serve、test_traversal_guard、Docker 实跑、exe 重打包。
+
+#### 修复（Node）
+
+- **B1 定时发布状态行 nextRunAt 取值修复（P0，本轮自检发现）**：前端 `renderSchedule` 此前读
+  `sch.nextRunAt`，而 GET/POST /api/publish/schedule 把 `nextRunAt` 放在**响应顶层**——字段恒 undefined，
+  启用定时发布后状态行永远显示「下次发布 -」、第六轮 N6 的倒计时从未实际生效（fe_tabcheck 只查 DOM
+  结构不查行为，故未暴露）。修复为 `renderSchedule(sch, nextRunAt, tzName, tzOffset)` 四参、两个调用点
+  从 `res.data` 顶层取值；selftest 加静态回归锚点（+1 断言）防回归。
+
+#### 新增（Node）
+
+- **B2 服务器时区可见性（P1，借鉴 node-cron/croniter「调度时刻须可见解释时区」约定）**：
+  `serveScheduleServerTz()`（Intl 时区名 + `UTC±HH:MM` 偏移）；GET/POST /api/publish/schedule 响应附
+  `serverTz`/`serverTzOffset`；控制台定时发布状态行追加「· 服务器时区 <名><偏移>」（Docker 默认 UTC，
+  用户设 09:00 实际可能是北京时间 17:00——此前 UI 无任何提示）。selftest +2 断言（形状 / 与
+  `getTimezoneOffset()` 换算一致）。零新 id、零新依赖（纯 textContent，无 IDS 同步）。
+
+#### 工程与交付
+
+- **LICENSE 落位**：GPLv3 正式文本入库（项目 AGENTS.md 参数表记载「GPLv3」——2026-11-18 首轮标注
+  但文件遗漏，本轮体检发现并补齐）；`scripts/make_release.mjs` INCLUDE_FILES 收录 LICENSE（发布包随附许可证）。
+- 新增项目根 LICENSE 与第八轮清单文档；docs/ 现存 20 篇（docs_truth_check 口径）。
+
 ### 增补轮七（2026-11-18 晚间维护轮）· 错误分类重试 + 导出完整性哈希账本
 
 > 维护循环自动化轮（MAINTENANCE-CYCLE Phase A–I）：建仓推送 GitLab（yury/doubao-session-demo，project id=25，

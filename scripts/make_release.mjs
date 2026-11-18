@@ -30,6 +30,7 @@ const INCLUDE_FILES = [
   "CHANGELOG.md",
   "ARCHITECTURE.md",
   "SECURITY.md",
+  "LICENSE",
   "requirements.txt",
   "Dockerfile",
   "docker-compose.yml",
