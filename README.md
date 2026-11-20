@@ -306,7 +306,9 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261111.md](./docs/同类项目可借鉴要点清单-增补-20261111.md) | 第四轮增量调研（2026-11-11，聚焦豆包域新工具与既有基线未覆盖项目） |
 | [docs/同类项目可借鉴要点清单-增补-20261117.md](./docs/同类项目可借鉴要点清单-增补-20261117.md) | 增补轮三两阶段调研（10 组角度 / 27 候选实测 → 6 入围 → 24 条要点：P0×5 / P1×12 / P2×5 / 负清单 4；入围 chatgpt-exporter / sharextract / doubao2api / doubao-playwright-skill / block-runner / bull-board）；落地对照见该清单 §6 与 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md) §10 |
 | [docs/同类项目可借鉴要点清单-增补-20261118.md](./docs/同类项目可借鉴要点清单-增补-20261118.md) | 增补轮四两阶段调研（6 组新角度 / 12 候选实测 → 6 入围 → 22 条要点：P0×6 / P1×3 / P2×9 / 负清单 6 / 印证 4；入围 ntfy / restic / MiniSearch / Cronicle / Pagefind / VESTI + 豆包域新项目 doubao_export / kb_export / doubao-chat-exporter / doubao-batch-delete）；落地对照见该清单 §六（N1 任务通知 / N2 下载包保留 / N3 多词搜索 / N4 豆包协议知识库 / N5 体积护栏 / N6 倒计时） |
+| [docs/同类项目可借鉴要点清单-增补-20261118-2.md](./docs/同类项目可借鉴要点清单-增补-20261118-2.md) | 第七轮·工程基础设施轴（apify/crawlee 错误分类 → B1 确定性错误不盲重试修复 N10；restic check --read-data → B2 导出完整性哈希账本；SpecShot/chat-export-toolkit 等负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261119.md](./docs/同类项目可借鉴要点清单-增补-20261119.md) | 第八轮·调度时区与文件锁语义轴（node-cron/croniter 时区约定 → 服务器时区可见性；proper-lockfile → 账号锁印证；自检挖出定时发布 nextRunAt 取值缺陷并修复，B1+P0/B2+P1） |
+| [docs/同类项目可借鉴要点清单-增补-20261121.md](./docs/同类项目可借鉴要点清单-增补-20261121.md) | 第十轮·部署面实机全验证（entrypoint/进程栈/健康检查/鉴权/noVNC 绑定全绿；noVNC/websockify 安全实践全对照印证；无代码改动） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
