@@ -480,3 +480,28 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | `smoke_serve` / `smoke_tenant` / `smoke_gui` / `dl_smoke` | PASS ×4 |
 | `docs_truth_check` | DOCS TRUTH OK（mjs 12,983 行 / 785,976 B；docs_md 20） |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve（需真实 WP/MinIO）、test_traversal_guard（需发布配置）、Docker 实跑、exe 重打包 |
+
+---
+
+## 16. 增补轮九（2026-11-20）· Docker 构建修复 + selftest 环境隔离（测试机实机验证引入）
+
+> Docker 部署测试机（172.16.2.69，docker 29.7.2 / compose v5.5.0）首次对当前代码实机构建与运行验证。
+> 验证链路：镜像构建 → 容器 healthy → 容器内 selftest 全绿 → /api/health version=0.1.0 →
+> /api/auth/status 正常 + 错误口令 401。策略更新：**一切改动以测试机真实落地执行成功为推送前置条件**。
+
+### 16.1 修复
+
+- **Dockerfile：切快照源前先装 ca-certificates**（两步分层，CA 前置层用基础镜像源；钉版清单不变）——
+  node:22-bookworm-slim 实测不含 CA，原实现 https 快照 TLS 必败（此前从未实机构建，本次首建暴露）。
+- **selftest：入口隔离 DOUBAO_CONSOLE_PASSWORD**（部署容器经 .env 注入会使「口令来源」组整组测偏；
+  入口摘除 +1 断言；注入对抗实测仍全绿）。
+
+### 16.2 门禁实测（2026-11-20）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **420 [OK] / 0 FAIL**（静态 `check(` 401 项） |
+| `py -X utf8 doubao_gui/selftest.py` | 298 [OK] / 0 FAIL（Python 侧零改动） |
+| check_fe / fe_idcheck / fe_tabcheck / test_publish_unit / smoke×4 / docs_truth_check | 全绿 |
+| **测试机（172.16.2.69）** | 镜像构建 OK · 容器 healthy · 容器内 selftest 全绿 · health version=0.1.0 · auth/status + 401 正确 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

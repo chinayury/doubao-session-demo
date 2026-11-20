@@ -4662,6 +4662,10 @@ export async function cmdPublish(ws, { id = null, all = false, file = null, post
 /* ================= selftest：端到端自测（临时目录 + 全量断言） ================= */
 
 export async function cmdSelftest() {
+  // 环境隔离: 部署容器（docker compose）会注入 DOUBAO_CONSOLE_PASSWORD 等运行配置——
+  // selftest 的「口令来源」组按语义假设环境干净（显式参数 > 文件 > 生成），ambient 环境变量会把
+  // 文件读取/生成路径整组测偏（2026-11-20 测试机容器内实测发现）。入口处一律摘除，跑完即进程退出无恢复需求。
+  delete process.env.DOUBAO_CONSOLE_PASSWORD;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "doubao_demo_selftest_"));
   const ws = new Workspace(tmp);
   const fails = [];
@@ -5292,6 +5296,8 @@ export async function cmdSelftest() {
     check("会话: 登出后同一 Cookie 立即失效", !authLookupSession({ headers: { cookie: `${CONSOLE_COOKIE_NAME}=${sid}` }, socket: {} }));
 
     // 11.5 口令来源: 显式参数 > 口令文件 > 复用已保存哈希（重启不换口令）
+    check("selftest 环境隔离: DOUBAO_CONSOLE_PASSWORD 已摘除（部署容器注入不影响口令来源组）",
+      process.env.DOUBAO_CONSOLE_PASSWORD === undefined);
     const rootAuth = path.join(tmp, "auth");
     fs.mkdirSync(rootAuth, { recursive: true });
     const src1 = authResolveSecret(rootAuth, { password: "my-pass" });

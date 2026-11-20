@@ -9,6 +9,38 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮九（2026-11-20）· Docker 构建修复 + selftest 环境隔离（测试机实机验证引入）
+
+> 本轮在 Docker 部署测试机（docker 29.7.2 / compose v5.5.0）对当前代码做首次**实机构建与运行验证**，
+> 随验证发现并修复两个此前从未暴露的问题。验证链路：镜像构建成功 → 容器 healthy → 容器内
+> `node doubao_session_tool.mjs selftest` 全绿 → `/api/health` 返回 version 0.1.0 → `/api/auth/status`
+> 正常、错误口令登录 401。本机门禁 13 项同步复跑全绿。
+> 门禁实测（2026-11-20）：`node doubao_session_tool.mjs selftest` **420 [OK] / 0 FAIL**（19 步；
+> 静态 `check(` 401 项）；`py -X utf8 doubao_gui/selftest.py` **298 [OK] / 0 FAIL**（Python 侧零改动）；
+> 其余 check_fe / fe_idcheck 157 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check 全绿。
+> 未实跑项（如实）：test_publish_e2e ×2、smoke_publish_serve、test_traversal_guard、PyInstaller 重打包。
+
+#### 修复（Dockerfile）
+
+- **切换 apt 快照源前先安装 ca-certificates**：原实现先清空基础镜像全部 apt 源再上
+  snapshot.debian.org 的 https 源——而 `node:22-bookworm-slim` **实测不含 ca-certificates**（此前
+  文档注释假定 slim 自带），TLS 握手必败、索引为零，钉版安装大面积 "Unable to locate package"
+  （锁定快照版 Dockerfile 此前从未在任何 docker 环境构建过，本次为首次实机构建）。修复为两步分层：
+  前置层用基础镜像自带源装 CA 并清列表，第二层才切锁定快照源（钉版清单与可复现性不变；任一层失败
+  构建即止，不做 http 静默降级）。
+
+#### 修复（selftest）
+
+- **入口隔离 `DOUBAO_CONSOLE_PASSWORD` 环境注入**：部署容器（docker compose）会经 .env 注入该变量，
+  「口令来源」测试组按语义假设环境干净——ambient 变量使文件读取/生成路径整组测偏（容器内 5 项 FAIL +
+  ENOENT，Windows 本机因无此变量从未暴露）。cmdSelftest 入口一律摘除该变量并新增环境隔离断言（+1）；
+  实测注入 `DOUBAO_CONSOLE_PASSWORD=xxx` 后 selftest 仍全绿。
+
+#### 工程
+
+- 测试机部署基线建立：`/opt/doubao-session-demo`（compose + .env 服务器侧维护），SSH key 免密；
+  运行镜像只含两个 .mjs（by design），容器内门禁口径 = selftest + 健康检查。
+
 ### 增补轮八（2026-11-19 晚间维护轮）· 定时发布状态行修复 + 服务器时区可见性 + LICENSE 落位
 
 > 维护循环自动化轮。第七轮清单 + 本轮第八轮调研
