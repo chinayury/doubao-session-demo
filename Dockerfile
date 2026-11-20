@@ -57,9 +57,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
 #       tini=0.19.0-1+b3
 #     版本串按 binary-amd64 索引取值；跨架构（arm64 等）的 binNMU 后缀（+b*）可能不同，跨架构构建
 #     须按同法重取。未显式钉版的依赖由 apt 从同一快照索引内解析（同样随 TS 固定）。
-#   - 基础镜像 node:22-bookworm-slim 自带 ca-certificates（官方 slim 系镜像即含），对
-#     snapshot.debian.org 的 https 握手不依赖本次安装的 ca-certificates；万一基础镜像不含 CA 时，
-#     首跳可改用 http://snapshot.debian.org/... 并在装完后再切回 https（未实测路径，仅备忘）。
+#   - 基础镜像 node:22-bookworm-slim **实测不含 ca-certificates**（2026-11-20 测试机 172.16.2.69
+#     构建复现：slim 镜像 apt 无任何系统证书，https snapshot 首跳 TLS 握手必败 → 索引为零 →
+#     钉版安装大面积 "Unable to locate package"）。故先跑 CA 前置层（下方第一个 RUN）：用基础镜像
+#     自带 deb.debian.org 源安装 ca-certificates 再清列表，之后才切换到 https 快照源；两步分层，
+#     任何一步失败构建即止（fail-fast，不静默降级 http）。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN printf 'Acquire::Retries "8";\nAcquire::https::Timeout "60";\n' \
       > /etc/apt/apt.conf.d/99snapshot-retries \
     && rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list \
