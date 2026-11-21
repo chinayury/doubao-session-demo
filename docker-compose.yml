@@ -26,6 +26,13 @@ services:
     container_name: doubao-session-tool
     network_mode: host
     restart: unless-stopped
+    # 日志轮转（增补轮十一 B2）: json-file 默认无上限，长期运行 docker logs 无限增长；
+    # 每容器最多 3×10MB（滚动覆盖）。审计与任务台账落盘在 /data（不受此限）。
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       TZ: Asia/Shanghai
       # 控制台监听地址。默认 127.0.0.1 = 只允许 SSH 隧道访问（最安全，S1: 不再把可删会话的控制台
