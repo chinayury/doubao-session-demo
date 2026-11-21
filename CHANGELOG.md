@@ -9,6 +9,24 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十一（2026-11-22）· 爬取原文保留策略 + compose 日志轮转（资源治理轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261122.md](./docs/同类项目可借鉴要点清单-增补-20261122.md)。
+> 门禁实测（2026-11-22）：`node doubao_session_tool.mjs selftest` **424 [OK] / 0 FAIL**（19 步；静态 `check(`
+> 405 项——docs_truth_check 口径，含 keepRaw 4 项断言：默认 0 兼容 / 钳 500 / prune 删旧留新 / 0=不动）；
+> `py -X utf8 doubao_gui/selftest.py` **298 [OK] / 0 FAIL**（Python 侧零改动回归）；`check_fe.mjs`
+> FRONTEND_SYNTAX_OK（70,875 字符 / 1,942 行）；`fe_idcheck` **158** 键全解析（+1 admSetKeepRaw）；
+> `fe_tabcheck` TABCHECK_OK（20 项）；`test_publish_unit` 131 项；smoke×4 / docs_truth_check 全绿。
+
+#### 新增（Node + compose）
+
+- **B1 爬取原文保留策略 `keepRaw`（P1，借鉴 restic forget --keep-last，与 keepDownloads 同构）**：
+  settings 新增 `keepRaw`（默认 **0=不限**——与历史行为逐字节兼容；钳 0–500），`cmdCrawl` 落盘后按账号
+  rawDir 独立施策（mtime 新→旧保留 N 个，非 .html 一律不动），仅 serve 模式生效（CLI 不治理）。
+  08 系统管理页新增「爬取原文保留」输入（`admSetKeepRaw`，157→158 键）。
+- **B2 compose 日志轮转（P1）**：`docker-compose.yml` 新增 `logging: json-file max-size=10m max-file=3`
+  （json-file 默认无上限，长期运行 docker logs 无限增长；审计/任务台账落盘 /data 不受影响）。
+
 ### 增补轮十（2026-11-21）· 部署面实机全验证（印证轮，无代码改动）
 
 > Docker 部署测试机对部署面做全链路实机验证（entrypoint / 进程栈 / 健康检查 / 鉴权 / noVNC 绑定），

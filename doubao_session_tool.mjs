@@ -922,6 +922,7 @@ export async function cmdCrawl(ws, { retries = 5, fetcher = null } = {}) {
     }
   }
   ws.saveManifest(manifest);
+  if (settingsState.store) pruneRawDir(ws, settingsState.store.keepRaw); // 增补轮十一 B1: 仅 serve 模式治理 raw/
   log.info(`爬取完成：成功 ${ok}，失败 ${fail}，跳过(已完成) ${skip}`);
   if (fail) log.info("失败会话已登记 manifest，重跑 crawl/export 即自动重试（幂等）");
   return 0;
@@ -1847,6 +1848,33 @@ function pruneDownloads(ws, keep) {
       log.info(`[downloads] 保留策略: 删除超额下载包 ${f.name}（保留最近 ${keep} 个）`);
     } catch (e) {
       log.warn(`[downloads] 保留策略: 删除 ${f.name} 失败（${e.message}），跳过`);
+    }
+  }
+}
+
+/** 爬取原文保留策略（增补轮十一 B1，与 pruneDownloads 同构、借鉴 restic forget --keep-last）:
+ *  按 mtime 新→旧保留 keep 个 .html，超出删除；keep=0 表示不限（默认，兼容历史行为——
+ *  此前 raw/ 无任何治理，长期运行无限增长）。非 .html 文件一律不动。按账号 rawDir 独立施策。
+ *  仅 serve 模式生效（settingsState.store 已加载时读 keepRaw）——CLI 路径不治理。 */
+function pruneRawDir(ws, keep) {
+  if (!keep || keep < 1) return; // 0=不限 / 未配置
+  let files = [];
+  try {
+    files = fs.readdirSync(ws.rawDir, { withFileTypes: true })
+      .filter((ent) => ent.isFile() && /\.html$/i.test(ent.name))
+      .map((ent) => {
+        const p = path.join(ws.rawDir, ent.name);
+        return { name: ent.name, path: p, mtime: fs.statSync(p).mtimeMs };
+      });
+  } catch { /* 目录不存在等: 无可治理 */ }
+  if (files.length <= keep) return;
+  files.sort((a, b) => b.mtime - a.mtime);
+  for (const f of files.slice(keep)) {
+    try {
+      fs.unlinkSync(f.path);
+      log.info(`[raw] 保留策略: 删除超额爬取原文 ${f.name}（保留最近 ${keep} 个）`);
+    } catch (e) {
+      log.warn(`[raw] 保留策略: 删除 ${f.name} 失败（${e.message}），跳过`);
     }
   }
 }
@@ -5724,6 +5752,7 @@ export async function cmdSelftest() {
         && dfltSt.notify.enabled === false && dfltSt.notify.url === "" && dfltSt.notify.format === "ntfy"
         && dfltSt.notify.events === "failed" && dfltSt.notify.titlePrefix === "豆包会话工坊");
       check("保留策略: settings 默认 keepDownloads=10（0=不限）", dfltSt.keepDownloads === 10);
+      check("保留策略: settings 默认 keepRaw=0（0=不限，默认与历史行为逐字节兼容）", dfltSt.keepRaw === 0);
       settingsState.store.keepDownloads = 9999;
       settingsState.store.notify = { enabled: true, url: "ftp://bad", format: "rss", events: "both", titlePrefix: "x".repeat(99) };
       applySettingsStore();
@@ -5731,6 +5760,10 @@ export async function cmdSelftest() {
         settingsState.store.notify.enabled === false && settingsState.store.notify.format === "ntfy"
         && settingsState.store.notify.events === "failed" && settingsState.store.notify.titlePrefix.length === 40);
       check("保留策略: 越界钳制 9999→200", settingsState.store.keepDownloads === 200);
+      settingsState.store.keepRaw = 9999;
+      applySettingsStore();
+      check("保留策略: keepRaw 越界钳制 9999→500", settingsState.store.keepRaw === 500);
+      settingsState.store.keepRaw = 0;
       settingsState.store.keepDownloads = 10;
       settingsState.store.notify = defaultSettingsStore().notify;
       applySettingsStore();
@@ -5772,6 +5805,28 @@ export async function cmdSelftest() {
         `zips=${afterPrune.length}`);
       pruneDownloads(fakeWs, 0);
       check("保留策略: keep=0 → 不限（不动任何文件）", fs.readdirSync(pdDir).filter((f) => /\.zip$/i.test(f)).length === 10);
+      // pruneRawDir（增补轮十一 B1）: 5 个假 html（mtime 递增）+ 1 个非 html → keep=2 删最旧 3 个、非 html 不动; keep=0 不动
+      const prDir = path.join(tmpT, "prune-raw-selftest");
+      fs.mkdirSync(prDir, { recursive: true });
+      const rawWs = { rawDir: prDir };
+      const rawNames = [];
+      for (let i = 0; i < 5; i++) {
+        const nm = `tok_x${String(i).padStart(3, "0")}.html`;
+        rawNames.push(nm);
+        fs.writeFileSync(path.join(prDir, nm), Buffer.alloc(10, 6));
+        const t = new Date(1700000000000 + i * 60000);
+        fs.utimesSync(path.join(prDir, nm), t, t);
+      }
+      fs.writeFileSync(path.join(prDir, "not-html.bin"), "keep", "utf8");
+      pruneRawDir(rawWs, 2);
+      const afterRawPrune = fs.readdirSync(prDir).filter((f) => /\.html$/i.test(f));
+      check("保留策略: pruneRawDir keep=2 → 删 3 个最旧 html、保留 2 个、非 html 不动",
+        afterRawPrune.length === 2 && !afterRawPrune.includes(rawNames[0]) && !afterRawPrune.includes(rawNames[2])
+        && fs.existsSync(path.join(prDir, "not-html.bin")),
+        `html=${afterRawPrune.length}`);
+      pruneRawDir(rawWs, 0);
+      check("保留策略: pruneRawDir keep=0 → 不限（默认，不动任何文件）", fs.readdirSync(prDir).filter((f) => /\.html$/i.test(f)).length === 2);
+      fs.rmSync(prDir, { recursive: true, force: true });
       fs.rmSync(pdDir, { recursive: true, force: true });
       const getRoute = async (p, cookie) => {
         const req = { method: "GET", headers: { cookie: `${CONSOLE_COOKIE_NAME}=${cookie}` }, socket: { remoteAddress: "10.0.0.9" } };
@@ -7968,6 +8023,7 @@ const CONSOLE_HTML = [
   '      <span class="klabel">会话有效期</span><input class="txt" id="admSetSess" style="width:64px;flex:0 0 auto;min-width:0"> 小时',
   '      <span class="klabel">密码最小长度</span><input class="txt" id="admSetPwMin" style="width:64px;flex:0 0 auto;min-width:0"> 位',
   '      <span class="klabel">下载包保留</span><input class="txt" id="admSetKeepDl" style="width:64px;flex:0 0 auto;min-width:0"> 个（0=不限）',
+  '      <span class="klabel">爬取原文保留</span><input class="txt" id="admSetKeepRaw" style="width:64px;flex:0 0 auto;min-width:0"> 个（0=不限）',
   '    </div>',
   '    <div class="row">',
   '      <label class="chk"><input type="checkbox" id="admSetNotifyOn"> 任务通知（完成/失败推送到手机或自托管端点）</label>',
@@ -8160,6 +8216,7 @@ const CONSOLE_HTML = [
   '  "admSetSess",',
   '  "admSetPwMin",',
   '  "admSetKeepDl",',
+  '  "admSetKeepRaw",',
   '  "admSetNotifyOn",',
   '  "admSetNotifyUrl",',
   '  "admSetNotifyFmt",',
@@ -8598,6 +8655,7 @@ const CONSOLE_HTML = [
   '        el.admSetSess.value = s.sessionHours;',
   '        el.admSetPwMin.value = s.passwordMinLength;',
   '        el.admSetKeepDl.value = (s.keepDownloads === 0 || s.keepDownloads) ? s.keepDownloads : 10;',
+  '        el.admSetKeepRaw.value = (s.keepRaw === 0 || s.keepRaw) ? s.keepRaw : 0;',
   '        var n = s.notify || {};',
   '        el.admSetNotifyOn.checked = n.enabled === true;',
   '        el.admSetNotifyUrl.value = n.url || "";',
@@ -8616,6 +8674,7 @@ const CONSOLE_HTML = [
   '      sessionHours: parseInt(el.admSetSess.value, 10),',
   '      passwordMinLength: parseInt(el.admSetPwMin.value, 10),',
   '      keepDownloads: parseInt(el.admSetKeepDl.value, 10),',
+  '      keepRaw: parseInt(el.admSetKeepRaw.value, 10),',
   '      notify: {',
   '        enabled: el.admSetNotifyOn.checked,',
   '        url: el.admSetNotifyUrl.value,',
@@ -10322,6 +10381,7 @@ function defaultSettingsStore() {
     sessionHours: 12, // 会话有效期（小时）
     passwordMinLength: 8, // 密码最小长度
     keepDownloads: 10, // 下载包保留个数（增补轮四 N2，借鉴 restic forget --keep-last；0=不限）
+    keepRaw: 0, // 爬取原文保留个数（增补轮十一 B1，同 keepDownloads 语义；默认 0=不限，与历史行为逐字节兼容）
     publishSchedule: { enabled: false, dailyCount: 1, dailyTime: "09:00", startDate: "", lastRunDate: "" }, // 定时发布
     // 任务通知（增补轮四 N1，借鉴 ntfy「POST 即推送」+ Cronicle job_complete payload）:
     // 仅 serve（控制台）模式生效 —— 任务队列是控制台概念，CLI run/batch 自有日志出口。
@@ -10436,6 +10496,8 @@ function applySettingsStore() {
   psSched.lastRunDate = schedDateOk(psSched.lastRunDate) ? String(psSched.lastRunDate) : "";
   // keep-downloads（增补轮四 N2）: 0=不限、负值/非法回默认，与 restic「空策略拒绝」同源的防御口径。
   s.keepDownloads = clampInt(s.keepDownloads, 0, 200, 10);
+  // keep-raw（增补轮十一 B1）: 0=不限（默认=历史行为）、越界钳 500 天花板
+  s.keepRaw = clampInt(s.keepRaw, 0, 500, 0);
   // notify（增补轮四 N1）: 缺对象补默认、逐字段钳制规整; 启用但 URL 非 http(s) 一律 fail-closed 关闸。
   if (!s.notify || typeof s.notify !== "object" || Array.isArray(s.notify)) {
     s.notify = { enabled: false, url: "", format: "ntfy", events: "failed", titlePrefix: "豆包会话工坊" };
@@ -11964,7 +12026,7 @@ async function serveRouteInner(req, res, u) {
         const v = serveTruthyBool(body.allowSelfRegister);   // D6 同类补齐
         if (usersState.store.allowSelfRegister !== v) { usersState.store.allowSelfRegister = v; saveUsersStore(serveState.root); changed.push(`allowSelfRegister=${v}`); }
       }
-      for (const k of ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads"]) {
+      for (const k of ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads", "keepRaw"]) {
         if (body[k] !== undefined) { settingsState.store[k] = body[k]; changed.push(`${k}=${body[k]}`); }
       }
       // notify 段（增补轮四 N1）: 逐字段合并，applySettingsStore 统一钳制规整; 启用但 URL 非 http(s) 在此拒绝。
