@@ -550,3 +550,27 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe 71,071 字符/1,946 行 / fe_idcheck 159 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 19. 增补轮十四（2026-11-25）· SIGTERM/SIGINT 优雅停机 + health 任务水位（优雅停机轴）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261125.md](./同类项目可借鉴要点清单-增补-20261125.md)。
+> 侦查修正：entrypoint trap（term→5s→kill）与 markOrphanTasks 重启自愈均已在位；本轮补 node 侧缺口。
+
+### 19.1 新增
+
+- **B1**：cmdServe 注册 SIGTERM/SIGINT handler——running/queued 标 failed（原因=停机）→ flush →
+  server.close → 兜底 1s 自退（unref）。此前信号走默认终止、exit 事件不保证触发、账本停留 running。
+- **B2**：/api/health 新增 `tasksRunning`/`tasksQueued`（无账号维度整数计数）。
+
+### 19.2 门禁实测（2026-11-25）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **430 [OK] / 0 FAIL**（静态 411 项） |
+| py selftest（零改动回归） | 301 [OK] / 0 FAIL |
+| check_fe / fe_idcheck 159 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 本机 serve 实发 SIGTERM | 退出路径实测通过 |
+| 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 + tasksRunning 字段在位 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

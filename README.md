@@ -24,12 +24,12 @@ probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **42 条路由**（口径「路径判定分支去重」：`serveRouteInner` 34 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 408 项
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 411 项
 （含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言），本会话实跑 **419 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
 Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check 口径含 `def check(` 定义行，
 「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **298 项 OK / 0 FAIL**）、
-主文件 13,109 行 / 793,968 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
+主文件 13,147 行 / 797,019 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-24 实跑 427 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-25 实跑 430 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -96,7 +96,7 @@ docker compose logs -f     # 看启动横幅与口令提示
 访问 `http://<服务器IP>:8788`（控制台，compose 显式 `command: serve --port 8788`）；扫码登录走 `http://<服务器IP>:6080/vnc.html`。
 **注意：8787 是 Node 本机 serve 的默认端口（`SERVE_DEFAULT_PORT`），8788 只出现在 Docker 部署。**
 镜像为 node:22-bookworm-slim + chromium + 中文字体 + xvfb/x11vnc/novnc/websockify/tini，挂载 `./data:/data`；
-容器健康检查探 `/api/health`（免鉴权、不暴露工作区信息）。
+容器健康检查探 `/api/health`（免鉴权、只暴露版本与任务水位计数 tasksRunning/tasksQueued，不含工作区/账号信息）；`docker stop` 走 SIGTERM 优雅停机（运行中任务落账改判 failed 后退出）。
 
 ---
 
@@ -312,6 +312,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261122.md](./docs/同类项目可借鉴要点清单-增补-20261122.md) | 第十一轮·资源治理轴（raw/ 唯一无治理目录 → keepRaw 保留策略默认 0 兼容；Docker json-file 无上限 → compose 日志轮转 3×10MB；logrotate 外部守护负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261123.md](./docs/同类项目可借鉴要点清单-增补-20261123.md) | 第十二轮·跨端一致性轴（Python GUI 侧 raw/downloads 保留策略对等落地，KEEP_RAW/KEEP_DOWNLOADS 默认 0 兼容；Tk 设置页与 settings.json 互通负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261124.md](./docs/同类项目可借鉴要点清单-增补-20261124.md) | 第十三轮·任务悬挂治理轴（serve 队列无整体兜底 vs batch 租约对照 → taskTimeoutMinutes 默认 120 分钟护栏；BullMQ/Cronicle 语义模板；per-kind 差异化与主动取消负清单） |
+| [docs/同类项目可借鉴要点清单-增补-20261125.md](./docs/同类项目可借鉴要点清单-增补-20261125.md) | 第十四轮·优雅停机轴（node 侧 SIGTERM/SIGINT 记账+flush+兜底自退，与 docker stop/entrypoint trap 配合；health 增 tasksRunning/tasksQueued 水位；drain 模式负清单） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
@@ -345,7 +346,7 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 
 门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **427 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项断言）；
+`node doubao_session_tool.mjs selftest` **430 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项断言）；
 `py -X utf8 doubao_gui/selftest.py` **298 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
 `node check_fe.mjs` FRONTEND_SYNTAX_OK（71,071 字符 / 1,946 行）；`node scripts/fe_idcheck.mjs` 159 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；

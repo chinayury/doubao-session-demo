@@ -5393,6 +5393,17 @@ export async function cmdSelftest() {
     check("/api/health: 免鉴权可用且只暴露最小信息（无工作区/账号数据）", hRes.status === 200 && JSON.parse(hRes.body).authRequired === true && !hRes.body.includes("workspace"));
     const stRes = fakeRes();
     await authHandleRoute({ method: "GET", headers: {}, socket: {} }, stRes, u("/api/auth/status"));
+    // 增补轮十四 B2: health 附任务水位计数（无账号维度，编排/运维可观察停机前排空进度）
+    check("health: 响应附 tasksRunning/tasksQueued 计数字段（数值且 >=0）",
+      (() => { const j = JSON.parse(hRes.body); return Number.isInteger(j.tasksRunning) && Number.isInteger(j.tasksQueued) && j.tasksRunning >= 0 && j.tasksQueued >= 0; })(),
+      hRes.body.slice(0, 160));
+    check("health: 计数与 tasks 内存态一致（无运行任务时均为 0）",
+      (() => { const j = JSON.parse(hRes.body); let r = 0, q = 0; for (const t of tasks.values()) { if (t.status === "running") r++; else if (t.status === "queued") q++; } return j.tasksRunning === r && j.tasksQueued === q; })());
+    // 增补轮十四 B1: SIGTERM/SIGINT handler 注册代码在位（cmdSelftest 不进 cmdServe，listenerCount
+    // 在本作用域恒 0——改为静态源码锚点防回归）
+    check("优雅停机: SIGTERM/SIGINT handler 注册在位（静态源码锚点）",
+      (() => { try { return fs.readFileSync(fileURLToPath(import.meta.url), "utf8").includes('process.on("SIGTERM", () => shutdownHandler("SIGTERM"))')
+        && fs.readFileSync(fileURLToPath(import.meta.url), "utf8").includes('process.on("SIGINT", () => shutdownHandler("SIGINT"))'); } catch { return false; } })());
     check("/api/auth/status: 未登录时 authenticated=false", stRes.status === 200 && JSON.parse(stRes.body).authenticated === false);
     // 登录接口要把请求体读出来 → 用一个能触发 data/end 的假 req
     const bodyReq = (body) => {
@@ -10076,8 +10087,11 @@ async function authHandleRouteInner(req, res, u) {
 
   if (p === "/api/health") {
     if (method !== "GET") return notAllowed();
-    // 免鉴权端点必须克制: 只说明"是不是本工具 + 是否需要登录"，不含任何工作区/账号信息
-    serveJson(res, 200, { ok: true, tool: TOOL_NAME, version: TOOL_VERSION, authRequired: SERVE_AUTH_MODE === "password" });
+    // 免鉴权端点必须克制: 只说明"是不是本工具 + 是否需要登录 + 任务水位"，不含任何工作区/账号信息
+    // （增补轮十四 B2: running/queued 计数供编排/运维观察停机前排空进度，无账号维度）
+    const hCounts = { running: 0, queued: 0 };
+    for (const t of tasks.values()) { if (t.status === "running") hCounts.running++; else if (t.status === "queued") hCounts.queued++; }
+    serveJson(res, 200, { ok: true, tool: TOOL_NAME, version: TOOL_VERSION, authRequired: SERVE_AUTH_MODE === "password", tasksRunning: hCounts.running, tasksQueued: hCounts.queued });
     return true;
   }
   if (p === "/api/auth/status") {
@@ -12525,6 +12539,30 @@ export async function cmdServe(rootDir, { port = SERVE_DEFAULT_PORT, openBrowser
   loadTasks(root);
   markOrphanTasks(); // 上次进程中断的 running/queued 已无法继续 → 标记失败，避免 UI 永久"执行中"
   process.on("exit", () => { try { flushTasks(); } catch { /* 退出途中尽力而为 */ } });
+  // 增补轮十四 B1: SIGTERM/SIGINT 优雅停机——此前无信号 handler，SIGTERM 走默认终止路径，
+  // process.on("exit") 不保证触发（Node 仅在正常退出或 process.exit 时发 exit 事件），磁盘 tasks.json
+  // 停留 running、排队任务丢失。现在: 收到信号先把 running/queued 任务标 failed（原因=停机）并 flush，
+  // 再 process.exit——与 docker stop（SIGTERM→宽限后 KILL）与 entrypoint trap 的 5s 宽限配合。
+  let shuttingDown = false;
+  const shutdownHandler = (sig) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    let n = 0;
+    for (const t of tasks.values()) {
+      if (t.status === "running" || t.status === "queued") {
+        t.status = "failed";
+        t.error = `收到 ${sig}，服务停机，任务中断`;
+        t.finishedAt = nowStr();
+        n++;
+      }
+    }
+    if (n) log.warn(`[serve] 收到 ${sig}: ${n} 个进行中任务已标记失败，落盘账本后退出`);
+    try { flushTasks(); } catch { /* 尽力而为 */ }
+    try { server.close(() => process.exit(0)); } catch { /* 已关闭 */ }
+    setTimeout(() => process.exit(0), 1000).unref?.(); // close 回调不触发（连接挂着）时兜底退出
+  };
+  process.on("SIGTERM", () => shutdownHandler("SIGTERM"));
+  process.on("SIGINT", () => shutdownHandler("SIGINT"));
   const server = http.createServer((req, res) => {
     serveRoute(req, res).catch((e) => {
       const code = serveErrorStatus(e);

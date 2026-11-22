@@ -9,6 +9,26 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十四（2026-11-25）· SIGTERM/SIGINT 优雅停机 + health 任务水位（优雅停机轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261125.md](./docs/同类项目可借鉴要点清单-增补-20261125.md)。
+> 侦查修正（如实）：entrypoint trap 收尸与 markOrphanTasks 重启自愈均已在位，本轮补 node 侧信号记账
+> 与可观测性两个小缺口。门禁实测（2026-11-25）：`node doubao_session_tool.mjs selftest`
+> **430 [OK] / 0 FAIL**（19 步；静态 `check(` 411 项——docs_truth_check 口径，含优雅停机 1 项静态锚点 +
+> health 水位 2 项断言）；Python 侧零改动回归 **301 [OK] / 0 FAIL**；`check_fe.mjs` FRONTEND_SYNTAX_OK
+> （71,071 字符 / 1,946 行）；`fe_idcheck` 159 键 / `fe_tabcheck` TABCHECK_OK / `test_publish_unit`
+> 131 项 / smoke×4 / docs_truth_check 全绿；本机 serve 实发 SIGTERM 退出路径实测通过。
+
+#### 新增（Node）
+
+- **B1 SIGTERM/SIGINT 优雅停机（P1）**：cmdServe 注册信号 handler——收到信号先把 running/queued 任务
+  标 failed（原因=`收到 <SIG>，服务停机，任务中断`）并 flush 账本，再 `server.close` + 兜底 1s 自退
+  （unref 计时器防挂着连接不退）；与 docker stop（SIGTERM→宽限后 KILL）及 entrypoint trap 5s 宽限配合。
+  此前无 handler 时信号走默认终止、`process.on("exit")` 不保证触发，磁盘账本停留 running。
+- **B2 health 任务水位（P2）**：`/api/health` 响应新增 `tasksRunning`/`tasksQueued` 整数计数
+  （无账号维度，免鉴权端点克制原则不破）——编排/运维可观察停机前排空进度。
+
+### 增补轮十三（2026-11-24）· 任务执行超时护栏（任务悬挂治理轴）
 ### 增补轮十三（2026-11-24）· 任务执行超时护栏（任务悬挂治理轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261124.md](./docs/同类项目可借鉴要点清单-增补-20261124.md)
