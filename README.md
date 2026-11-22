@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-22 实跑 424 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-23 实跑 424 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -223,7 +223,7 @@ docker compose logs -f     # 看启动横幅与口令提示
 | `tasks.json` | 任务历史（上限 `TASKS_MAX = 200` 条，queued/running 永不淘汰） |
 | `users.json` | 租户用户库（0600 原子写；损坏拒绝启动） |
 | `audit.jsonl` | 操作审计（追加式 JSONL；>5MB 轮转为 `audit-<日期>.jsonl`，保留一代） |
-| `settings.json` | 系统配置（并发/锁定/注册上限/会话有效期/密码最小长度/自助注册/下载包保留 `keepDownloads`/爬取原文保留 `keepRaw`（0=不限，serve 模式爬取后按账号施策）/任务通知 `notify`），保存即生效 |
+| `settings.json` | 系统配置（并发/锁定/注册上限/会话有效期/密码最小长度/自助注册/下载包保留 `keepDownloads`/爬取原文保留 `keepRaw`（0=不限，serve 模式爬取后按账号施策；Python GUI 侧以 setting.py 常量 KEEP_RAW/KEEP_DOWNLOADS 同语义治理，默认 0=不限）/任务通知 `notify`），保存即生效 |
 | `.console_auth.json`（+ `.plain`） | 控制台口令哈希（0600）/ 自动生成口令的明文（0600，只落盘不进日志） |
 | `.vnc_password` | noVNC 自动生成口令（600；仅容器放开 NOVNC_BIND 时生成） |
 | `publish.json`（+ `.enc`） | 发布配置（WordPress 站点/账号/MinIO 端点等，含密钥已入 .gitignore；设 `DOUBAO_PUBLISH_MASTER_KEY` 后首次 publish 自动迁移为 AES-256-GCM 加密的 `.enc` 并删除明文） |
@@ -310,6 +310,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261119.md](./docs/同类项目可借鉴要点清单-增补-20261119.md) | 第八轮·调度时区与文件锁语义轴（node-cron/croniter 时区约定 → 服务器时区可见性；proper-lockfile → 账号锁印证；自检挖出定时发布 nextRunAt 取值缺陷并修复，B1+P0/B2+P1） |
 | [docs/同类项目可借鉴要点清单-增补-20261121.md](./docs/同类项目可借鉴要点清单-增补-20261121.md) | 第十轮·部署面实机全验证（entrypoint/进程栈/健康检查/鉴权/noVNC 绑定全绿；noVNC/websockify 安全实践全对照印证；无代码改动） |
 | [docs/同类项目可借鉴要点清单-增补-20261122.md](./docs/同类项目可借鉴要点清单-增补-20261122.md) | 第十一轮·资源治理轴（raw/ 唯一无治理目录 → keepRaw 保留策略默认 0 兼容；Docker json-file 无上限 → compose 日志轮转 3×10MB；logrotate 外部守护负清单） |
+| [docs/同类项目可借鉴要点清单-增补-20261123.md](./docs/同类项目可借鉴要点清单-增补-20261123.md) | 第十二轮·跨端一致性轴（Python GUI 侧 raw/downloads 保留策略对等落地，KEEP_RAW/KEEP_DOWNLOADS 默认 0 兼容；Tk 设置页与 settings.json 互通负清单） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |

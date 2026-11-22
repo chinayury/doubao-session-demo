@@ -505,3 +505,25 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe / fe_idcheck / fe_tabcheck / test_publish_unit / smoke×4 / docs_truth_check | 全绿 |
 | **测试机（172.16.2.69）** | 镜像构建 OK · 容器 healthy · 容器内 selftest 全绿 · health version=0.1.0 · auth/status + 401 正确 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 17. 增补轮十二（2026-11-23）· Python 单机版保留策略对等（跨端一致性轴）
+
+> 落实第十一轮已知限制。清单：[同类项目可借鉴要点清单-增补-20261123.md](./同类项目可借鉴要点清单-增补-20261123.md)。
+
+### 17.1 新增（Python GUI）
+
+- `setting.py` 新增 `KEEP_RAW=0` / `KEEP_DOWNLOADS=0`（默认 0=不限，与 GUI 历史行为逐字节兼容）；
+  `core.py` 新增 `_prune_dir`（与 Node pruneRawDir/pruneDownloads 同构），`cmd_crawl` 后治 raw/、
+  `package_exports` 后治 downloads/。语义差异如实记录：Node serve keepDownloads 默认 10，GUI 默认 0。
+
+### 17.2 门禁实测（2026-11-23）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `py -X utf8 doubao_gui/selftest.py` | **301 [OK] / 0 FAIL**（静态 `check(` 291 项） |
+| Node 侧零改动回归 | `node doubao_session_tool.mjs selftest` **424 [OK] / 0 FAIL**（静态 405 项） |
+| check_fe / fe_idcheck 158 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

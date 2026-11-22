@@ -404,10 +404,39 @@ def cmd_crawl(ws, retries=None, fetcher=None):
             fail += 1
             log.error(f"[{sid}] {e}（已登记失败队列）")
     ws.save_manifest(manifest)
+    _prune_dir(ws.rawDir, settings.KEEP_RAW, r"\.html$", "raw")  # 增补轮十二: 爬取原文保留策略
     log.info(f"爬取完成：成功 {ok}，失败 {fail}，跳过(已完成) {skip}")
     if fail:
         log.info("失败会话已登记 manifest，重跑 crawl/export 即自动重试（幂等）")
     return 0
+
+
+def _prune_dir(dir_path, keep, pattern, label):
+    """增补轮十二: 目录保留策略（与 Node pruneRawDir/pruneDownloads 同构, 借鉴 restic forget --keep-last）。
+    按 mtime 新→旧保留 keep 个匹配文件、超出删除; keep<=0 表示不限（默认, 与历史行为兼容）。
+    不匹配 pattern 的文件一律不动; 目录不存在/枚举失败静默跳过。"""
+    if not keep or keep < 1:
+        return
+    files = []
+    try:
+        for name in os.listdir(dir_path):
+            fp = os.path.join(dir_path, name)
+            if os.path.isfile(fp) and re.search(pattern, name, re.I):
+                try:
+                    files.append((name, fp, os.path.getmtime(fp)))
+                except Exception:
+                    pass
+    except Exception:
+        return
+    if len(files) <= keep:
+        return
+    files.sort(key=lambda t: -t[2])
+    for name, fp, _mt in files[keep:]:
+        try:
+            os.remove(fp)
+            log.info(f"[{label}] 保留策略: 删除超额 {name}（保留最近 {keep} 个）")
+        except Exception as e:
+            log.warn(f"[{label}] 保留策略: 删除 {name} 失败（{e}），跳过")
 
 
 def _read_export_owner(out_dir):
@@ -651,6 +680,7 @@ def package_exports(ws):
             z.writestr(name, data)
     size = os.path.getsize(fp)
     log.info(f"[package] 已打包 {len(entries)} 个文件 → {os.path.relpath(fp, ws.root)}（{size / 1048576:.2f} MB）")
+    _prune_dir(ws.downloadDir, settings.KEEP_DOWNLOADS, r"\.zip$", "downloads")  # 增补轮十二: 下载包保留策略
     return {"ok": True, "file": os.path.basename(fp), "count": len(entries), "size": size, "path": fp}
 
 

@@ -77,6 +77,33 @@ def main():
           and not is_deterministic_fetch_error(RuntimeError("HTTP 500"))
           and not is_deterministic_fetch_error(RuntimeError("模拟网络抖动 #1")))
 
+    # 增补轮十二: Python 侧目录保留策略（与 Node pruneRawDir/pruneDownloads 同构, 借鉴 restic forget --keep-last）
+    from core import _prune_dir
+    from setting import settings as _settings
+    check("保留策略: GUI 默认 KEEP_RAW=0 / KEEP_DOWNLOADS=0（0=不限, 与历史行为兼容）",
+          _settings.KEEP_RAW == 0 and _settings.KEEP_DOWNLOADS == 0)
+    _pr_dir = os.path.join(tempfile.mkdtemp(prefix="prune-selftest-"), "raw")
+    os.makedirs(_pr_dir, exist_ok=True)
+    _names = []
+    for _i in range(5):
+        _nm = f"tok_x{_i:03d}.html"
+        _names.append(_nm)
+        _fp = os.path.join(_pr_dir, _nm)
+        with open(_fp, "w", encoding="utf-8") as _f:
+            _f.write("x")
+        _t = 1700000000 + _i * 60
+        os.utime(_fp, (_t, _t))
+    with open(os.path.join(_pr_dir, "not-html.bin"), "w", encoding="utf-8") as _f:
+        _f.write("keep")
+    _prune_dir(_pr_dir, 2, r"\.html$", "raw")
+    _left = [f for f in os.listdir(_pr_dir) if f.endswith(".html")]
+    check("保留策略: _prune_dir keep=2 → 删 3 个最旧 html、保留 2 个、非 html 不动",
+          len(_left) == 2 and _names[0] not in _left and _names[2] not in _left
+          and os.path.exists(os.path.join(_pr_dir, "not-html.bin")), str(_left))
+    _prune_dir(_pr_dir, 0, r"\.html$", "raw")
+    check("保留策略: _prune_dir keep=0 → 不限（不动任何文件）",
+          len([f for f in os.listdir(_pr_dir) if f.endswith(".html")]) == 2)
+
     print("===== 步骤 4  export =====")
     cmd_export(ws)
     m = ws.load_manifest()

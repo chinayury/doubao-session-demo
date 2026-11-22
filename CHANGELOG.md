@@ -9,6 +9,23 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十二（2026-11-23）· Python 单机版保留策略对等（跨端一致性轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261123.md](./docs/同类项目可借鉴要点清单-增补-20261123.md)。
+> 门禁实测（2026-11-23）：`py -X utf8 doubao_gui/selftest.py` **301 [OK] / 0 FAIL**（静态 `check(` 291 项
+> ——docs_truth_check 口径，含保留策略 3 项断言：默认值 / 删旧留新非 html 不动 / 0=不动）；
+> Node 侧本轮零改动回归：`node doubao_session_tool.mjs selftest` **424 [OK] / 0 FAIL**（静态 405 项）；
+> `fe_idcheck` 158 键 / `fe_tabcheck` TABCHECK_OK / `test_publish_unit` 131 项 / smoke×4 / docs_truth_check 全绿。
+
+#### 新增（Python GUI）
+
+- **B1 Python 侧目录保留策略对等（P1，与 Node pruneRawDir/pruneDownloads 同构）**：`setting.py` 新增
+  `KEEP_RAW=0` / `KEEP_DOWNLOADS=0`（默认 **0=不限**，与 GUI 历史行为逐字节兼容）；`core.py` 新增
+  `_prune_dir`（mtime 新→旧保留、不匹配文件一律不动），`cmd_crawl` 落盘后治 `raw/`、
+  `package_exports` 写盘后治 `downloads/`。语义差异如实记录：Node serve 端 keepDownloads 默认 10、
+  Python GUI 端两者默认 0（GUI 历史从未治理，保持兼容）；GUI 不读 serve 的 settings.json（租户面配置），
+  治理量经 `doubao_gui/setting.py` 常量调整。
+
 ### 增补轮十一（2026-11-22）· 爬取原文保留策略 + compose 日志轮转（资源治理轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261122.md](./docs/同类项目可借鉴要点清单-增补-20261122.md)。

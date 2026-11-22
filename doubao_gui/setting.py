@@ -50,6 +50,8 @@ class Settings:
     BATCH_SIZE = 200              # 分批流水线默认批大小
     BATCH_MAX_LOOPS = 500         # 分批轮数上限
     BATCH_MAX_ATTEMPTS = 3        # 连续 N 轮未终结 → 跳过
+    KEEP_RAW = 0                  # 爬取原文保留个数（增补轮十二, 与 Node keepRaw 同语义; 0=不限, 默认与历史行为兼容）
+    KEEP_DOWNLOADS = 0            # 下载包保留个数（增补轮十二, 与 Node keepDownloads 同语义; 0=不限, GUI 单机默认不限以保持历史行为）
 
     # 发布
     OUTBOUND_TIMEOUT = 60         # 出站 HTTP 统一超时（秒）
