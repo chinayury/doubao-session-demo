@@ -9,6 +9,24 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十三（2026-11-24）· 任务执行超时护栏（任务悬挂治理轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261124.md](./docs/同类项目可借鉴要点清单-增补-20261124.md)
+> （BullMQ jobTimeout / Cronicle maxRuntime 语义模板；serve 队列 vs batch 租约护栏对照自检）。
+> 门禁实测（2026-11-24）：`node doubao_session_tool.mjs selftest` **427 [OK] / 0 FAIL**（19 步；静态
+> `check(` 408 项——docs_truth_check 口径，含任务超时 4 项断言）；Python 侧零改动回归 **301 [OK] / 0 FAIL**；
+> `check_fe.mjs` FRONTEND_SYNTAX_OK（71,071 字符 / 1,946 行）；`fe_idcheck` **159** 键全解析（+1 admSetTaskTo）；
+> `fe_tabcheck` TABCHECK_OK（20 项）；`test_publish_unit` 131 项；smoke×4 / docs_truth_check 全绿。
+
+#### 新增（Node）
+
+- **B1 单任务执行超时护栏 `taskTimeoutMinutes`（P1，借鉴 BullMQ/Cronicle 单任务上限语义）**：
+  settings 新增 `taskTimeoutMinutes`（默认 **120 分钟**、0=不限=历史行为；钳 0–1440）；
+  `runTaskWithTimeout` 以 `Promise.race` 包裹任务 exec，超时改判 failed（错误消息含护栏标识）+
+  `rt.runningTaskId` 正常释放 + 账号队列照常推进 + 通知照发——消除「CDP 任务挂死 → 该账号队列
+  永久阻塞且占住全局并发」的最坏后果。08 系统管理页新增「任务超时」输入（`admSetTaskTo`）。
+
+### 增补轮十二（2026-11-23）· Python 单机版保留策略对等（跨端一致性轴）
 ### 增补轮十二（2026-11-23）· Python 单机版保留策略对等（跨端一致性轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261123.md](./docs/同类项目可借鉴要点清单-增补-20261123.md)。

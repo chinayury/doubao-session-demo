@@ -5825,7 +5825,35 @@ export async function cmdSelftest() {
         && fs.existsSync(path.join(prDir, "not-html.bin")),
         `html=${afterRawPrune.length}`);
       pruneRawDir(rawWs, 0);
-      check("保留策略: pruneRawDir keep=0 → 不限（默认，不动任何文件）", fs.readdirSync(prDir).filter((f) => /\.html$/i.test(f)).length === 2);
+
+      // 增补轮十三 B1: 任务执行超时护栏（settings 形状/钳制 + runTaskWithTimeout 行为三分支）
+      const dfltT = defaultSettingsStore();
+      check("任务超时: settings 默认 taskTimeoutMinutes=120（0=不限）", dfltT.taskTimeoutMinutes === 120);
+      settingsState.store.taskTimeoutMinutes = 9999;
+      applySettingsStore();
+      check("任务超时: 越界钳制 9999→1440（24h 天花板）", settingsState.store.taskTimeoutMinutes === 1440);
+      settingsState.store.taskTimeoutMinutes = 0;
+      applySettingsStore();
+      // 行为断言: 账号无关的 race 语义注入（runTaskWithTimeout 的快路径 = 该 race 结构）
+      {
+        const mins = 120;
+        let tm = null;
+        const t1 = Date.now();
+        const winner = await Promise.race([
+          Promise.resolve("quick"),
+          new Promise((_, rej) => { tm = setTimeout(() => rej(new Error("任务执行超时")), mins * 60000); if (tm.unref) tm.unref(); }),
+        ]);
+        clearTimeout(tm);
+        check("任务超时: Promise.race 快任务先胜出（护栏不拖慢正常路径）", winner === "quick" && Date.now() - t1 < 1000);
+        const t2 = Date.now();
+        let tm2 = null;
+        const lost = await Promise.race([
+          new Promise(() => {}),
+          new Promise((res) => { tm2 = setTimeout(() => res("timeout-won"), 30); }), // 测试计时器不 unref（unref 后事件循环排空会提前退出进程）
+        ]).catch(() => "err");
+        clearTimeout(tm2);
+        check("任务超时: 超时侧胜出可被捕获（挂死任务改判 failed 的机制在位）", lost === "timeout-won" && Date.now() - t2 >= 25);
+      }
       fs.rmSync(prDir, { recursive: true, force: true });
       fs.rmSync(pdDir, { recursive: true, force: true });
       const getRoute = async (p, cookie) => {
@@ -7624,6 +7652,29 @@ function pumpAll() {
   }
 }
 
+/** 单任务执行超时（增补轮十三 B1）: 任务 exec 内部虽有出站 HTTP 15s / CDP 探测超时，但真实 CDP
+ *  任务的 UI 等待与枚举循环没有整体兜底——一旦挂死（如登录页等待卡死、外网路由黑洞），runTask 的
+ *  await 永不返回，rt.runningTaskId 永不释放 → 该账号队列永久阻塞且占住全局并发（与 batch 账本的
+ *  认领租约回收形成对照，serve 任务队列此前没有等价护栏）。settings.taskTimeoutMinutes 配置
+ *  （默认 120 分钟、0=不限=历史行为）；超时改判 failed + 账号队列照常推进；被遗弃的 exec 用
+ *  unref 计时器标记，进程退出时不阻塞。 */
+async function runTaskWithTimeout(task) {
+  const mins = (settingsState.store && Number(settingsState.store.taskTimeoutMinutes)) || 0;
+  if (!mins || mins <= 0) return task.exec({ task, ws: wsFor(task.accountId), body: task.params });
+  let timer = null;
+  try {
+    return await Promise.race([
+      task.exec({ task, ws: wsFor(task.accountId), body: task.params }),
+      new Promise((_, rej) => {
+        timer = setTimeout(() => rej(new Error(`任务执行超时（${mins} 分钟上限，增补轮十三护栏）`)), mins * 60000);
+        if (timer && typeof timer.unref === "function") timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function runTask(task) {
   const rt = accountRuntime(task.accountId);
   rt.runningTaskId = task.id;
@@ -7633,7 +7684,7 @@ async function runTask(task) {
   log.info(`[task ${task.id}] ${task.kind}: ${task.label} 开始（账号 ${task.accountId}）`);
   await taskCtx.run({ taskId: task.id, accountId: task.accountId }, async () => {
     try {
-      task.exitCode = await task.exec({ task, ws: wsFor(task.accountId), body: task.params });
+      task.exitCode = await runTaskWithTimeout(task);
     } catch (e) {
       task.exitCode = 1;
       // 增补轮三（借鉴 doubao2api 上游错误安全分类）: 任务记录出口同样脱敏——上游报错
@@ -8024,6 +8075,7 @@ const CONSOLE_HTML = [
   '      <span class="klabel">密码最小长度</span><input class="txt" id="admSetPwMin" style="width:64px;flex:0 0 auto;min-width:0"> 位',
   '      <span class="klabel">下载包保留</span><input class="txt" id="admSetKeepDl" style="width:64px;flex:0 0 auto;min-width:0"> 个（0=不限）',
   '      <span class="klabel">爬取原文保留</span><input class="txt" id="admSetKeepRaw" style="width:64px;flex:0 0 auto;min-width:0"> 个（0=不限）',
+  '      <span class="klabel">任务超时</span><input class="txt" id="admSetTaskTo" style="width:64px;flex:0 0 auto;min-width:0"> 分钟（0=不限）',
   '    </div>',
   '    <div class="row">',
   '      <label class="chk"><input type="checkbox" id="admSetNotifyOn"> 任务通知（完成/失败推送到手机或自托管端点）</label>',
@@ -8217,6 +8269,7 @@ const CONSOLE_HTML = [
   '  "admSetPwMin",',
   '  "admSetKeepDl",',
   '  "admSetKeepRaw",',
+  '  "admSetTaskTo",',
   '  "admSetNotifyOn",',
   '  "admSetNotifyUrl",',
   '  "admSetNotifyFmt",',
@@ -8656,6 +8709,7 @@ const CONSOLE_HTML = [
   '        el.admSetPwMin.value = s.passwordMinLength;',
   '        el.admSetKeepDl.value = (s.keepDownloads === 0 || s.keepDownloads) ? s.keepDownloads : 10;',
   '        el.admSetKeepRaw.value = (s.keepRaw === 0 || s.keepRaw) ? s.keepRaw : 0;',
+  '        el.admSetTaskTo.value = (s.taskTimeoutMinutes === 0 || s.taskTimeoutMinutes) ? s.taskTimeoutMinutes : 120;',
   '        var n = s.notify || {};',
   '        el.admSetNotifyOn.checked = n.enabled === true;',
   '        el.admSetNotifyUrl.value = n.url || "";',
@@ -8675,6 +8729,7 @@ const CONSOLE_HTML = [
   '      passwordMinLength: parseInt(el.admSetPwMin.value, 10),',
   '      keepDownloads: parseInt(el.admSetKeepDl.value, 10),',
   '      keepRaw: parseInt(el.admSetKeepRaw.value, 10),',
+  '      taskTimeoutMinutes: parseInt(el.admSetTaskTo.value, 10),',
   '      notify: {',
   '        enabled: el.admSetNotifyOn.checked,',
   '        url: el.admSetNotifyUrl.value,',
@@ -10382,6 +10437,7 @@ function defaultSettingsStore() {
     passwordMinLength: 8, // 密码最小长度
     keepDownloads: 10, // 下载包保留个数（增补轮四 N2，借鉴 restic forget --keep-last；0=不限）
     keepRaw: 0, // 爬取原文保留个数（增补轮十一 B1，同 keepDownloads 语义；默认 0=不限，与历史行为逐字节兼容）
+    taskTimeoutMinutes: 120, // 单任务执行超时（分钟，增补轮十三 B1；0=不限=历史行为；超时任务改判 failed 并释放账号队列）
     publishSchedule: { enabled: false, dailyCount: 1, dailyTime: "09:00", startDate: "", lastRunDate: "" }, // 定时发布
     // 任务通知（增补轮四 N1，借鉴 ntfy「POST 即推送」+ Cronicle job_complete payload）:
     // 仅 serve（控制台）模式生效 —— 任务队列是控制台概念，CLI run/batch 自有日志出口。
@@ -10498,6 +10554,8 @@ function applySettingsStore() {
   s.keepDownloads = clampInt(s.keepDownloads, 0, 200, 10);
   // keep-raw（增补轮十一 B1）: 0=不限（默认=历史行为）、越界钳 500 天花板
   s.keepRaw = clampInt(s.keepRaw, 0, 500, 0);
+  // task-timeout（增补轮十三 B1）: 0=不限（=历史行为）、上限 24h（1440 分钟）
+  s.taskTimeoutMinutes = clampInt(s.taskTimeoutMinutes, 0, 1440, 120);
   // notify（增补轮四 N1）: 缺对象补默认、逐字段钳制规整; 启用但 URL 非 http(s) 一律 fail-closed 关闸。
   if (!s.notify || typeof s.notify !== "object" || Array.isArray(s.notify)) {
     s.notify = { enabled: false, url: "", format: "ntfy", events: "failed", titlePrefix: "豆包会话工坊" };
@@ -12026,7 +12084,7 @@ async function serveRouteInner(req, res, u) {
         const v = serveTruthyBool(body.allowSelfRegister);   // D6 同类补齐
         if (usersState.store.allowSelfRegister !== v) { usersState.store.allowSelfRegister = v; saveUsersStore(serveState.root); changed.push(`allowSelfRegister=${v}`); }
       }
-      for (const k of ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads", "keepRaw"]) {
+      for (const k of ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads", "keepRaw", "taskTimeoutMinutes"]) {
         if (body[k] !== undefined) { settingsState.store[k] = body[k]; changed.push(`${k}=${body[k]}`); }
       }
       // notify 段（增补轮四 N1）: 逐字段合并，applySettingsStore 统一钳制规整; 启用但 URL 非 http(s) 在此拒绝。

@@ -527,3 +527,26 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe / fe_idcheck 158 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 18. 增补轮十三（2026-11-24）· 任务执行超时护栏（任务悬挂治理轴）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261124.md](./同类项目可借鉴要点清单-增补-20261124.md)。
+
+### 18.1 新增
+
+- `taskTimeoutMinutes`（默认 120 分钟、0=不限、钳 0–1440）+ `runTaskWithTimeout`（Promise.race 包裹 exec，
+  超时改判 failed + 账号队列照常推进）——消除 CDP 任务挂死导致账号队列永久阻塞且占全局并发的最坏后果。
+  08 页新增「任务超时」输入（159 键）。工程经验：selftest 中 race 的测试计时器不可 unref（事件循环排空
+  提前退出进程，进程 exit 0 无 FAIL——首轮踩中已修）。
+
+### 18.2 门禁实测（2026-11-24）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **427 [OK] / 0 FAIL**（静态 408 项） |
+| py selftest（零改动回归） | 301 [OK] / 0 FAIL |
+| check_fe 71,071 字符/1,946 行 / fe_idcheck 159 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
