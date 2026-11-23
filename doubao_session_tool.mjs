@@ -5949,6 +5949,26 @@ export async function cmdSelftest() {
       check("任务通知: changed 审计记录走脱敏出口（host/path 可见、无 query）",
         notifySet.body.indexOf("notify=https://ntfy.example.com/dst-selftest") >= 0
         && notifySet.body.indexOf("?") < 0 && notifySet.body.indexOf("auth=") < 0);
+      // 增补轮十七 B1: 通知测试推送路由（/api/admin/notify-test）——闸门/校验/发送失败回显
+      const ntDeny = fakeRes();
+      await authCtx.run({ id: "bob", role: "user", accountIds: ["acc-2"], accountId: "acc-2" }, () => serveRouteInner({ method: "POST", headers: {}, socket: {} }, ntDeny, u("/api/admin/notify-test")));
+      check("通知测试: 普通用户 POST /api/admin/notify-test → 403（伞路由白名单闸）", ntDeny.status === 403, `HTTP ${ntDeny.status}`);
+      const savedNotify = JSON.parse(JSON.stringify(settingsState.store.notify || {}));
+      settingsState.store.notify = { ...savedNotify, enabled: true, url: "" };
+      applySettingsStore();
+      const nt400 = await userRoute("/api/admin/notify-test", {}, admCookie);
+      check("通知测试: URL 未配置 → 400（先保存有效 http(s) URL）", nt400.status === 400, `HTTP ${nt400.status} ${(nt400.body || "").slice(0, 120)}`);
+      settingsState.store.notify = { ...savedNotify, enabled: true, url: "http://127.0.0.1:1/ntfy-test" };
+      applySettingsStore();
+      const nt502 = await userRoute("/api/admin/notify-test", {}, admCookie);
+      const nt502Body = JSON.parse(nt502.body || "{}");
+      check("通知测试: 端点不可达 → 502 且错误含脱敏 URL（await 结果回显，非 fire-and-forget）",
+        nt502.status === 502 && (nt502Body.error || "").includes("通知发送失败") && (nt502Body.error || "").includes("127.0.0.1:1"),
+        `HTTP ${nt502.status} ${JSON.stringify(nt502Body).slice(0, 160)}`);
+      settingsState.store.notify = savedNotify;
+      applySettingsStore();
+      check("通知测试: 08 页测试按钮与处理器在位（静态源码锚点）",
+        (() => { try { const sc = fs.readFileSync(fileURLToPath(import.meta.url), "utf8"); return sc.includes("admSetNotifyTestBtn") && sc.includes('post("/api/admin/notify-test", {})'); } catch { return false; } })());
       // 还原默认，避免影响后续步骤的设置断言
       await userRoute("/api/admin/settings", { keepDownloads: 10, notify: { enabled: false, url: "", format: "ntfy", events: "failed", titlePrefix: "豆包会话工坊" } }, admCookie);
 
@@ -8128,6 +8148,7 @@ const CONSOLE_HTML = [
   '      <span class="klabel">通知 URL</span><input class="txt" id="admSetNotifyUrl" placeholder="https://ntfy.example.com/我的主题" style="width:240px;flex:0 0 auto;min-width:0">',
   '      <span class="klabel">格式</span><select id="admSetNotifyFmt"><option value="ntfy">ntfy</option><option value="json">JSON webhook</option></select>',
   '      <span class="klabel">推送范围</span><select id="admSetNotifyEvents"><option value="failed">仅失败</option><option value="all">完成+失败</option></select>',
+  '      <button class="btn" id="admSetNotifyTestBtn" style="flex:0 0 auto">发条测试通知</button>',
   '    </div>',
   '    <div class="muted">任务通知兼容 ntfy 协议（POST 通知 URL 即推送；令牌可放 query，日志只留 host/path）；JSON 格式按 Cronicle 风格推送 {event, task:{...}}。</div>',
   '    <div class="row">',
@@ -8321,6 +8342,7 @@ const CONSOLE_HTML = [
   '  "admSetNotifyUrl",',
   '  "admSetNotifyFmt",',
   '  "admSetNotifyEvents",',
+  '  "admSetNotifyTestBtn",',
   '  "btnAdmSave",',
   '  "admSetPanel",',
   '  "btnAdmOverview",',
@@ -8766,6 +8788,17 @@ const CONSOLE_HTML = [
   '      })',
   '      .catch(function () { el.admSysInfo.textContent = "加载失败（服务未响应）"; });',
   '  }',
+  '  el.admSetNotifyTestBtn.addEventListener("click", function () {',
+  '    el.admSetNotifyTestBtn.disabled = true;',
+  '    el.admSysInfo.textContent = "测试通知发送中…（最长 10 秒）";',
+  '    post("/api/admin/notify-test", {}).then(function (res) {',
+  '      var j = res.data || {};',
+  '      el.admSysInfo.textContent = (res.status === 200 && j.ok)',
+  '        ? ("测试通知已送达（HTTP " + j.http + "，" + j.ms + " ms）")',
+  '        : ("测试通知失败: " + (j.error || ("HTTP " + res.status)));',
+  '    }).catch(function (e) { el.admSysInfo.textContent = "测试通知异常: " + e; })',
+  '      .then(function () { el.admSetNotifyTestBtn.disabled = false; });',
+  '  });',
   '  el.btnAdmSave.addEventListener("click", function () {',
   '    post("/api/admin/settings", {',
   '      allowSelfRegister: el.admSetSelfReg.checked,',
@@ -12204,6 +12237,37 @@ async function serveRouteInner(req, res, u) {
       auditRecord(serveState.root, { user: identity ? identity.id : "-", action: "settings.update", target: "settings.json", ip: authClientIp(req), error: changed.join(",") });
       log.info(`[serve] admin: 系统配置已更新并即时生效（${changed.join(", ") || "无变化"}）`);
       return serveJson(res, 200, { ok: true, settings: settingsState.store, changed });
+    }
+    // 增补轮十七 B1: 通知配置测试推送 —— 管理员显式动作，await 结果回显（与任务事件的
+    // fire-and-forget 分工：测试要立刻知道成败）。URL 脱敏进审计与错误出口（令牌可能藏 query）。
+    if (p === "/api/admin/notify-test") {
+      if (method !== "POST") return notAllowed();
+      if (serveSubmitBlocked(res)) return;
+      const ncfg = (settingsState.store || {}).notify;
+      const nurl = String((ncfg && ncfg.url) || "").trim();
+      if (!/^https?:\/\//i.test(nurl)) {
+        return serveJson(res, 400, { ok: false, error: "先保存有效的 http(s) 通知 URL 再测试（08 页通知配置）" });
+      }
+      const testTask = { id: "notify-test", kind: "manual-test", label: "测试通知（手动触发）", accountId: "-", exitCode: 0, error: "" };
+      const payload = buildNotifyPayload(ncfg, testTask, "done");
+      const t0 = Date.now();
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 10000);
+        const resp = await fetch(nurl, {
+          method: "POST",
+          headers: payload.json ? { "Content-Type": "application/json" } : { ...(payload.headers || {}) },
+          body: payload.json ? JSON.stringify(payload.json) : payload.body,
+          signal: ac.signal,
+        });
+        clearTimeout(timer);
+        auditRecord(serveState.root, { user: identity ? identity.id : "-", action: "notify.test", target: redactNotifyUrlForLog(nurl), ip: authClientIp(req), result: resp.ok ? "success" : "failure", error: resp.ok ? "" : `HTTP ${resp.status}` });
+        if (!resp.ok) return serveJson(res, 502, { ok: false, error: `通知端点返回 HTTP ${resp.status}（${redactNotifyUrlForLog(nurl)}）` });
+        return serveJson(res, 200, { ok: true, http: resp.status, ms: Date.now() - t0, url: redactNotifyUrlForLog(nurl) });
+      } catch (e) {
+        auditRecord(serveState.root, { user: identity ? identity.id : "-", action: "notify.test", target: redactNotifyUrlForLog(nurl), ip: authClientIp(req), result: "failure", error: String((e && e.message) || e).slice(0, 120) });
+        return serveJson(res, 502, { ok: false, error: `通知发送失败: ${redactSensitiveText(String((e && e.message) || e)).slice(0, 200)}（${redactNotifyUrlForLog(nurl)}）` });
+      }
     }
     // /api/admin/overview: 租户数据总览 —— 每个账号的业务数据统计（按需加载，非轮询接口）
     if (p === "/api/admin/overview") {

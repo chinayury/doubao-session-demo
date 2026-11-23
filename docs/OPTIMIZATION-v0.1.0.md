@@ -618,3 +618,25 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe 71,798 字符/1,961 行 / fe_idcheck 160 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 22. 增补轮十七（2026-11-28）· 通知测试推送（通知可验证性轴）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261128.md](./同类项目可借鉴要点清单-增补-20261128.md)。
+
+### 22.1 新增
+
+- POST /api/admin/notify-test（伞闸 + submitBlocked + await 回显 + URL 脱敏审计/错误出口）；
+  08 页「发条测试通知」按钮（161 键）结果回显 admSysInfo。路由 42→43（实测口径）。
+- 否决候选轴：addAccount CDP 端口查重（dupPort + allocCdpPort 已在前位）。
+
+### 22.2 门禁实测（2026-11-28）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **439 [OK] / 0 FAIL**（静态 420 项） |
+| py selftest（零改动回归） | 301 [OK] / 0 FAIL |
+| check_fe 72,412 字符/1,974 行 / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

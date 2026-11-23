@@ -9,6 +9,26 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十七（2026-11-28）· 通知测试推送（通知可验证性轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261128.md](./docs/同类项目可借鉴要点清单-增补-20261128.md)
+> （ntfy「发测试消息」/ Healthchecks ping 验证流；另否决一条已在前位的候选轴——addAccount CDP 端口查重）。
+> 门禁实测（2026-11-28）：`node doubao_session_tool.mjs selftest` **439 [OK] / 0 FAIL**（19 步；静态
+> `check(` 420 项——docs_truth_check 口径，含通知测试 4 项断言）；Python 侧零改动回归 **301 [OK] / 0 FAIL**；
+> `check_fe.mjs` FRONTEND_SYNTAX_OK（72,412 字符 / 1,974 行）；`fe_idcheck` **161** 键全解析（+1
+> admSetNotifyTestBtn）；`fe_tabcheck` TABCHECK_OK；`test_publish_unit` 131 项；smoke×4 / docs_truth_check 全绿。
+> 路由口径：`/api/admin/notify-test` 落伞路由内（自动带管理员闸），路径判定分支 34→35、**总路由 42→43**。
+
+#### 新增（Node + FE）
+
+- **B1 通知测试推送（P1，借鉴 ntfy「发测试消息」/ Healthchecks ping 验证流）**：POST
+  `/api/admin/notify-test`（伞路由白名单闸 + serveSubmitBlocked）——合成 `manual-test` 任务构负载、
+  **await 发送结果回显**（10s 超时；与任务事件 fire-and-forget 分工：测试要立刻知道成败）；URL 脱敏进
+  审计与错误出口；端点非 2xx → 502 + HTTP 状态、网络失败 → 502 + 脱敏错误；enabled=false 亦允许测试
+  （先测通再启用）。08 页「发条测试通知」按钮（`admSetNotifyTestBtn`），结果回显 admSysInfo。
+  此前配错 URL 要等下一次真实任务失败才发现。
+
+### 增补轮十六（2026-11-27）· 队列页运行中任务「最近活动」标记（任务可观测性轴）
 ### 增补轮十六（2026-11-27）· 队列页运行中任务「最近活动」标记（任务可观测性轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261127.md](./docs/同类项目可借鉴要点清单-增补-20261127.md)
