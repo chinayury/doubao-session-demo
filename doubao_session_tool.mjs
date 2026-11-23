@@ -5244,7 +5244,14 @@ export async function cmdSelftest() {
     const tCap = enqueueTask({ accountId: accA.id, kind: "probe", label: "占满全局容量", exec: async () => { await gateCap; return 0; } });
     const tStarved = enqueueTask({ accountId: starvedAcct, kind: "probe", label: "其它账号排队", exec: async () => 0 });
     await sleep(40);
+
     check("跨账号: 全局上限占满 → 其它账号任务保持 queued", tCap.status === "running" && tStarved.status === "queued");
+    // 增补轮十六 B1: 运行中任务「最近活动」可见性——序列化含 progress.updatedAt + FE fmtIdle 静态锚点
+    check("任务活动: 运行中任务序列化带 progress.updatedAt 字段（/api/tasks 展示链路在位）",
+      tCap.progress && typeof tCap.progress.updatedAt !== "undefined",
+      JSON.stringify(tCap.progress || null));
+    check("任务活动: 队列页 fmtIdle 未动标记在位（静态源码锚点）",
+      (() => { try { const sc = fs.readFileSync(fileURLToPath(import.meta.url), "utf8"); return sc.includes("function fmtIdle(t)") && sc.includes("+ fmtIdle(t)"); } catch { return false; } })());
     releaseCap();
     await sleep(150);
     check("跨账号: 容量释放后全局唤醒, 排队任务自动推进（不饿死）", tStarved.status === "done");
@@ -9329,9 +9336,20 @@ const CONSOLE_HTML = [
   '      el.taskList.appendChild(tr0);',
   '      return;',
   '    }',
+  '    /* 增补轮十六 B1: 运行中任务「最近活动」可见性——步骤更新走 step 级日志(progress.updatedAt), */',
+  '    /* 长枚举/网络悬挂时不发 step, 陈旧步骤无法区分「在跑」与「卡死」; 超 5 分钟追加未动标记 */',
+  '    function fmtIdle(t) {',
+  '      if (t.status !== "running") return "";',
+  '      var iso = (t.progress && t.progress.updatedAt) || t.startedAt || t.createdAt;',
+  '      if (!iso) return "";',
+  '      var ms = Date.now() - new Date(iso).getTime();',
+  '      if (isNaN(ms) || ms < 300000) return "";',
+  '      var m = Math.floor(ms / 60000);',
+  '      return (m < 60) ? (" · " + m + " 分未动") : (" · " + Math.floor(m / 60) + " 时未动");',
+  '    }',
   '    list.forEach(function (t) {',
   '      var tr = document.createElement("tr");',
-  '      var cells = [t.status, t.accountId, t.label + (t.mode ? ("（" + t.mode + "）") : ""), fmtTime(t.createdAt), fmtDuration(t.startedAt || t.createdAt, t.finishedAt), (t.progress && t.progress.step) ? String(t.progress.step).slice(0, 40) : "-"];',
+  '      var cells = [t.status, t.accountId, t.label + (t.mode ? ("（" + t.mode + "）") : ""), fmtTime(t.createdAt), fmtDuration(t.startedAt || t.createdAt, t.finishedAt), ((t.progress && t.progress.step) ? String(t.progress.step).slice(0, 40) : "-") + fmtIdle(t)];',
   '      cells.forEach(function (c) { var td = document.createElement("td"); td.textContent = (c == null ? "-" : c); tr.appendChild(td); });',
   '      var tdBtn = document.createElement("td");',
   '      var b = document.createElement("button");',

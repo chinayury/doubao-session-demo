@@ -596,3 +596,25 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe 71,239 字符/1,950 行 / fe_idcheck 160 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 21. 增补轮十六（2026-11-27）· 队列页运行中任务「最近活动」标记（任务可观测性轴）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261127.md](./同类项目可借鉴要点清单-增补-20261127.md)。
+
+### 21.1 新增
+
+- FE `fmtIdle(t)`：running 且距 `progress.updatedAt || startedAt` 超 5 分钟 → 队列页步骤列追加
+  「· N 分未动 / N 时未动」（卡死可见性；服务端判定已由 R13 taskTimeout 承担，本轮补展示层）。
+  零新 id / 零依赖。另：侦查否决「发布配置 fail-fast」候选轴（入口 fail0+模板已在前位）。
+
+### 21.2 门禁实测（2026-11-27）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **435 [OK] / 0 FAIL**（静态 416 项） |
+| py selftest（零改动回归） | 301 [OK] / 0 FAIL |
+| check_fe 71,798 字符/1,961 行 / fe_idcheck 160 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

@@ -9,6 +9,23 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十六（2026-11-27）· 队列页运行中任务「最近活动」标记（任务可观测性轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261127.md](./docs/同类项目可借鉴要点清单-增补-20261127.md)
+> （BullMQ stalled / Cronicle 最近活动列语义；另否决一条已在前位的候选轴——发布配置 fail-fast）。
+> 门禁实测（2026-11-27）：`node doubao_session_tool.mjs selftest` **435 [OK] / 0 FAIL**（19 步；静态
+> `check(` 416 项——docs_truth_check 口径，含任务活动 2 项断言）；Python 侧零改动回归 **301 [OK] / 0 FAIL**；
+> `check_fe.mjs` FRONTEND_SYNTAX_OK（71,798 字符 / 1,961 行）；`fe_idcheck` 160 键 / `fe_tabcheck`
+> TABCHECK_OK / `test_publish_unit` 131 项 / smoke×4 / docs_truth_check 全绿。
+
+#### 新增（Node FE）
+
+- **B1 队列页「N 分未动」标记（P2，借鉴 BullMQ stalled / Cronicle 最近活动列）**：`progress.updatedAt`
+  序列化链路已有，缺展示——长枚举/网络悬挂时不发 step，陈旧步骤无法区分「在跑」与「卡死」（R13 超时
+  护栏 120 分钟窗口内不可见）。FE `fmtIdle(t)`：running 且距最近活动超 5 分钟 → 步骤列追加
+  「· N 分未动 / N 时未动」；纯 textContent、零新 id。selftest +2 断言。
+
+### 增补轮十五（2026-11-26）· 审计日志保留策略（资源治理轴补缺）
 ### 增补轮十五（2026-11-26）· 审计日志保留策略（资源治理轴补缺）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261126.md](./docs/同类项目可借鉴要点清单-增补-20261126.md)。

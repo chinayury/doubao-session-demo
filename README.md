@@ -24,12 +24,12 @@ probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **42 条路由**（口径「路径判定分支去重」：`serveRouteInner` 34 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 414 项
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 416 项
 （含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言），本会话实跑 **419 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
 Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check 口径含 `def check(` 定义行，
 「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **298 项 OK / 0 FAIL**）、
-主文件 13,212 行 / 800,893 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
+主文件 13,229 行 / 802,163 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-26 实跑 433 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-27 实跑 435 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -118,7 +118,7 @@ docker compose logs -f     # 看启动横幅与口令提示
 | **02 流水线作业** | 按 扫描 → 采集 → 爬取 → 验证 → 清理 顺序推进；含发布到 WordPress、生成下载包、分批全自动、半自动 / 演示全自动（mock）/ 真实全自动（含删除）；同一账号同一时刻只允许一个任务在跑 |
 | **03 数据台账** | 状态统计、云端会话清单与导出产物一览（每 5 秒自动刷新） |
 | **04 事件日志流** | 服务端实时推送：先回放历史记录再持续追加，连接自动保活；操作审计查看器 |
-| **05 执行队列** | 任务按账号排队执行，不同账号之间并行推进 |
+| **05 执行队列** | 任务按账号排队执行，不同账号之间并行推进；运行中任务显示当前步骤与「N 分未动」最近活动标记（卡死可见性，超 5 分钟提示） |
 
 ### 管理区（仅管理员，登录后页签才开闸）
 
@@ -314,6 +314,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261124.md](./docs/同类项目可借鉴要点清单-增补-20261124.md) | 第十三轮·任务悬挂治理轴（serve 队列无整体兜底 vs batch 租约对照 → taskTimeoutMinutes 默认 120 分钟护栏；BullMQ/Cronicle 语义模板；per-kind 差异化与主动取消负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261125.md](./docs/同类项目可借鉴要点清单-增补-20261125.md) | 第十四轮·优雅停机轴（node 侧 SIGTERM/SIGINT 记账+flush+兜底自退，与 docker stop/entrypoint trap 配合；health 增 tasksRunning/tasksQueued 水位；drain 模式负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261126.md](./docs/同类项目可借鉴要点清单-增补-20261126.md) | 第十五轮·资源治理补缺（审计轮转只增不删 → auditKeep 默认 10 份；restic forget 同构；Python 侧无审计写入如实记录；归档压缩负清单） |
+| [docs/同类项目可借鉴要点清单-增补-20261127.md](./docs/同类项目可借鉴要点清单-增补-20261127.md) | 第十六轮·任务可观测性轴（队列页 fmtIdle「N 分未动」标记，BullMQ stalled/Cronicle 最近活动列语义；发布配置 fail-fast 已在前位如实否决） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
@@ -347,9 +348,9 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 
 门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **433 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项断言）；
+`node doubao_session_tool.mjs selftest` **435 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项 + 任务活动 2 项断言）；
 `py -X utf8 doubao_gui/selftest.py` **298 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
-`node check_fe.mjs` FRONTEND_SYNTAX_OK（71,239 字符 / 1,950 行）；`node scripts/fe_idcheck.mjs` 160 键全解析；
+`node check_fe.mjs` FRONTEND_SYNTAX_OK（71,798 字符 / 1,961 行）；`node scripts/fe_idcheck.mjs` 160 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；
 `node scripts/smoke_tenant.mjs` **TENANT SMOKE PASS**；`py -X utf8 doubao_gui/smoke_gui.py` GUI SMOKE PASS；
