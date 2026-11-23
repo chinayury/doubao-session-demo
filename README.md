@@ -24,12 +24,12 @@ probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **42 条路由**（口径「路径判定分支去重」：`serveRouteInner` 34 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 411 项
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 414 项
 （含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言），本会话实跑 **419 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
 Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check 口径含 `def check(` 定义行，
 「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **298 项 OK / 0 FAIL**）、
-主文件 13,147 行 / 797,019 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
+主文件 13,212 行 / 800,893 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-25 实跑 430 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-11-26 实跑 433 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -222,8 +222,8 @@ docker compose logs -f     # 看启动横幅与口令提示
 | `accounts.json` | 多账号注册表（id/name/workspaceRoot/profileDir/cdpPort）；损坏时改名留档绝不静默重建 |
 | `tasks.json` | 任务历史（上限 `TASKS_MAX = 200` 条，queued/running 永不淘汰） |
 | `users.json` | 租户用户库（0600 原子写；损坏拒绝启动） |
-| `audit.jsonl` | 操作审计（追加式 JSONL；>5MB 轮转为 `audit-<日期>.jsonl`，保留一代） |
-| `settings.json` | 系统配置（并发/锁定/注册上限/会话有效期/密码最小长度/自助注册/下载包保留 `keepDownloads`/爬取原文保留 `keepRaw`（0=不限，serve 模式爬取后按账号施策；Python GUI 侧以 setting.py 常量 KEEP_RAW/KEEP_DOWNLOADS 同语义治理，默认 0=不限）/任务超时 `taskTimeoutMinutes`（默认 120 分钟、0=不限）/任务通知 `notify`），保存即生效 |
+| `audit.jsonl` | 操作审计（追加式 JSONL；>5MB 轮转为 `audit-<时间戳>.jsonl`，按 `auditKeep` 保留最近 N 份、默认 10） |
+| `settings.json` | 系统配置（并发/锁定/注册上限/会话有效期/密码最小长度/自助注册/下载包保留 `keepDownloads`/爬取原文保留 `keepRaw`（0=不限，serve 模式爬取后按账号施策；Python GUI 侧以 setting.py 常量 KEEP_RAW/KEEP_DOWNLOADS 同语义治理，默认 0=不限）/任务超时 `taskTimeoutMinutes`（默认 120 分钟、0=不限）/审计日志保留 `auditKeep`（轮转代默认 10 份、0=不限）/任务通知 `notify`），保存即生效 |
 | `.console_auth.json`（+ `.plain`） | 控制台口令哈希（0600）/ 自动生成口令的明文（0600，只落盘不进日志） |
 | `.vnc_password` | noVNC 自动生成口令（600；仅容器放开 NOVNC_BIND 时生成） |
 | `publish.json`（+ `.enc`） | 发布配置（WordPress 站点/账号/MinIO 端点等，含密钥已入 .gitignore；设 `DOUBAO_PUBLISH_MASTER_KEY` 后首次 publish 自动迁移为 AES-256-GCM 加密的 `.enc` 并删除明文） |
@@ -313,6 +313,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261123.md](./docs/同类项目可借鉴要点清单-增补-20261123.md) | 第十二轮·跨端一致性轴（Python GUI 侧 raw/downloads 保留策略对等落地，KEEP_RAW/KEEP_DOWNLOADS 默认 0 兼容；Tk 设置页与 settings.json 互通负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261124.md](./docs/同类项目可借鉴要点清单-增补-20261124.md) | 第十三轮·任务悬挂治理轴（serve 队列无整体兜底 vs batch 租约对照 → taskTimeoutMinutes 默认 120 分钟护栏；BullMQ/Cronicle 语义模板；per-kind 差异化与主动取消负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261125.md](./docs/同类项目可借鉴要点清单-增补-20261125.md) | 第十四轮·优雅停机轴（node 侧 SIGTERM/SIGINT 记账+flush+兜底自退，与 docker stop/entrypoint trap 配合；health 增 tasksRunning/tasksQueued 水位；drain 模式负清单） |
+| [docs/同类项目可借鉴要点清单-增补-20261126.md](./docs/同类项目可借鉴要点清单-增补-20261126.md) | 第十五轮·资源治理补缺（审计轮转只增不删 → auditKeep 默认 10 份；restic forget 同构；Python 侧无审计写入如实记录；归档压缩负清单） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
@@ -346,9 +347,9 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 
 门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **430 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项断言）；
+`node doubao_session_tool.mjs selftest` **433 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项断言）；
 `py -X utf8 doubao_gui/selftest.py` **298 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
-`node check_fe.mjs` FRONTEND_SYNTAX_OK（71,071 字符 / 1,946 行）；`node scripts/fe_idcheck.mjs` 159 键全解析；
+`node check_fe.mjs` FRONTEND_SYNTAX_OK（71,239 字符 / 1,950 行）；`node scripts/fe_idcheck.mjs` 160 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；
 `node scripts/smoke_tenant.mjs` **TENANT SMOKE PASS**；`py -X utf8 doubao_gui/smoke_gui.py` GUI SMOKE PASS；

@@ -9,6 +9,23 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十五（2026-11-26）· 审计日志保留策略（资源治理轴补缺）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261126.md](./docs/同类项目可借鉴要点清单-增补-20261126.md)。
+> 门禁实测（2026-11-26）：`node doubao_session_tool.mjs selftest` **433 [OK] / 0 FAIL**（19 步；静态
+> `check(` 414 项——docs_truth_check 口径，含审计保留 4 项断言）；Python 侧零改动回归 **301 [OK] / 0 FAIL**；
+> `check_fe.mjs` FRONTEND_SYNTAX_OK（71,239 字符 / 1,950 行）；`fe_idcheck` **160** 键全解析（+1 admSetAuditKeep）；
+> `fe_tabcheck` TABCHECK_OK（20 项）；`test_publish_unit` 131 项；smoke×4 / docs_truth_check 全绿。
+
+#### 新增（Node）
+
+- **B1 审计日志保留策略 `auditKeep`（P1，与 pruneRawDir/pruneDownloads 同构）**：settings 新增
+  `auditKeep`（默认 **10 份**轮转代、0=不限；钳 0–50）。历史缺口：轮转名带时分秒+撞名自增后
+  只增不删（v1.0.0 修的是同日覆盖丢失，保留份数治理一直缺失），长期部署审计目录无限增长。
+  `pruneAuditGenerations` 按 mtime 新→旧保留、活动 `audit.jsonl` 一律不动，轮转成功后调用；
+  08 系统管理页新增「审计日志保留」输入（`admSetAuditKeep`）。
+
+### 增补轮十四（2026-11-25）· SIGTERM/SIGINT 优雅停机 + health 任务水位（优雅停机轴）
 ### 增补轮十四（2026-11-25）· SIGTERM/SIGINT 优雅停机 + health 任务水位（优雅停机轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261125.md](./docs/同类项目可借鉴要点清单-增补-20261125.md)。

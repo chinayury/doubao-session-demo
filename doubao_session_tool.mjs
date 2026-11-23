@@ -5773,7 +5773,34 @@ export async function cmdSelftest() {
       check("保留策略: 越界钳制 9999→200", settingsState.store.keepDownloads === 200);
       settingsState.store.keepRaw = 9999;
       applySettingsStore();
-      check("保留策略: keepRaw 越界钳制 9999→500", settingsState.store.keepRaw === 500);
+
+      check("保留策略: settings 默认 auditKeep=10（轮转代保留份数）", defaultSettingsStore().auditKeep === 10);
+      settingsState.store.auditKeep = 9999;
+      applySettingsStore();
+      check("保留策略: auditKeep 越界钳制 9999→50（~250MB 天花板）", settingsState.store.auditKeep === 50);
+      settingsState.store.auditKeep = 10;
+      applySettingsStore();
+      // pruneAuditGenerations: 7 份假轮转代（mtime 递增）+ 活动 audit.jsonl → keep=5 删最旧 2 份、活动文件不动; keep=0 不动
+      const agDir = path.join(tmpT, "prune-audit-selftest");
+      fs.mkdirSync(agDir, { recursive: true });
+      const genNames = [];
+      for (let i = 0; i < 7; i++) {
+        const nm = `audit-2026010${i + 1}_0000${i}0.jsonl`;
+        genNames.push(nm);
+        fs.writeFileSync(path.join(agDir, nm), Buffer.alloc(10, 3));
+        const t = new Date(1700000000000 + i * 60000);
+        fs.utimesSync(path.join(agDir, nm), t, t);
+      }
+      fs.writeFileSync(path.join(agDir, "audit.jsonl"), "active", "utf8");
+      pruneAuditGenerations(agDir, 5);
+      const afterAudit = fs.readdirSync(agDir).filter((f) => AUDIT_FILE_RE.test(f));
+      check("保留策略: pruneAuditGenerations keep=5 → 删 2 个最旧代、保留 5 份、活动 audit.jsonl 不动",
+        afterAudit.length === 5 && !afterAudit.includes(genNames[0]) && !afterAudit.includes(genNames[1])
+        && fs.existsSync(path.join(agDir, "audit.jsonl")),
+        `gens=${afterAudit.length}`);
+      pruneAuditGenerations(agDir, 0);
+      check("保留策略: pruneAuditGenerations keep=0 → 不限（不动任何文件）", fs.readdirSync(agDir).filter((f) => AUDIT_FILE_RE.test(f)).length === 5);
+      fs.rmSync(agDir, { recursive: true, force: true });
       settingsState.store.keepRaw = 0;
       settingsState.store.keepDownloads = 10;
       settingsState.store.notify = defaultSettingsStore().notify;
@@ -8086,6 +8113,7 @@ const CONSOLE_HTML = [
   '      <span class="klabel">密码最小长度</span><input class="txt" id="admSetPwMin" style="width:64px;flex:0 0 auto;min-width:0"> 位',
   '      <span class="klabel">下载包保留</span><input class="txt" id="admSetKeepDl" style="width:64px;flex:0 0 auto;min-width:0"> 个（0=不限）',
   '      <span class="klabel">爬取原文保留</span><input class="txt" id="admSetKeepRaw" style="width:64px;flex:0 0 auto;min-width:0"> 个（0=不限）',
+  '      <span class="klabel">审计日志保留</span><input class="txt" id="admSetAuditKeep" style="width:64px;flex:0 0 auto;min-width:0"> 份（0=不限）',
   '      <span class="klabel">任务超时</span><input class="txt" id="admSetTaskTo" style="width:64px;flex:0 0 auto;min-width:0"> 分钟（0=不限）',
   '    </div>',
   '    <div class="row">',
@@ -8280,6 +8308,7 @@ const CONSOLE_HTML = [
   '  "admSetPwMin",',
   '  "admSetKeepDl",',
   '  "admSetKeepRaw",',
+  '  "admSetAuditKeep",',
   '  "admSetTaskTo",',
   '  "admSetNotifyOn",',
   '  "admSetNotifyUrl",',
@@ -8720,6 +8749,7 @@ const CONSOLE_HTML = [
   '        el.admSetPwMin.value = s.passwordMinLength;',
   '        el.admSetKeepDl.value = (s.keepDownloads === 0 || s.keepDownloads) ? s.keepDownloads : 10;',
   '        el.admSetKeepRaw.value = (s.keepRaw === 0 || s.keepRaw) ? s.keepRaw : 0;',
+  '        el.admSetAuditKeep.value = (s.auditKeep === 0 || s.auditKeep) ? s.auditKeep : 10;',
   '        el.admSetTaskTo.value = (s.taskTimeoutMinutes === 0 || s.taskTimeoutMinutes) ? s.taskTimeoutMinutes : 120;',
   '        var n = s.notify || {};',
   '        el.admSetNotifyOn.checked = n.enabled === true;',
@@ -8740,6 +8770,7 @@ const CONSOLE_HTML = [
   '      passwordMinLength: parseInt(el.admSetPwMin.value, 10),',
   '      keepDownloads: parseInt(el.admSetKeepDl.value, 10),',
   '      keepRaw: parseInt(el.admSetKeepRaw.value, 10),',
+  '      auditKeep: parseInt(el.admSetAuditKeep.value, 10),',
   '      taskTimeoutMinutes: parseInt(el.admSetTaskTo.value, 10),',
   '      notify: {',
   '        enabled: el.admSetNotifyOn.checked,',
@@ -10428,7 +10459,35 @@ function authResolveSecret(root, { password = "", passwordFile = "", generate = 
  * ================================================================== */
 const USERS_FILE = "users.json";
 const AUDIT_FILE = "audit.jsonl";
-const AUDIT_ROTATE_BYTES = 5 * 1024 * 1024; // 审计文件轮转阈值（audit.jsonl → audit-<日期>.jsonl，保留一代）
+const AUDIT_ROTATE_BYTES = 5 * 1024 * 1024; // 审计文件轮转阈值（audit.jsonl → audit-<时间戳>.jsonl）
+const AUDIT_FILE_RE = /^audit-.*\.jsonl$/; // 轮转代文件匹配（不含活动文件 audit.jsonl）
+
+/** 审计日志保留策略（增补轮十五 B1，与 pruneRawDir/pruneDownloads 同构、借鉴 restic forget）:
+ *  按 mtime 新→旧保留 keep 份轮转代（audit-*.jsonl），超出删除；keep=0 表示不限。
+ *  历史缺口: 轮转名带时分秒+撞名自增后**只增不删**，长期部署审计目录无限增长
+ *  （v1.0.0 修的是「同日覆盖丢失」，保留份数治理一直缺失）。 */
+function pruneAuditGenerations(root, keep) {
+  if (!keep || keep < 1) return; // 0=不限 / 未配置
+  let files = [];
+  try {
+    files = fs.readdirSync(root, { withFileTypes: true })
+      .filter((ent) => ent.isFile() && AUDIT_FILE_RE.test(ent.name))
+      .map((ent) => {
+        const p = path.join(root, ent.name);
+        return { name: ent.name, path: p, mtime: fs.statSync(p).mtimeMs };
+      });
+  } catch { /* 目录不存在等: 无可治理 */ }
+  if (files.length <= keep) return;
+  files.sort((a, b) => b.mtime - a.mtime);
+  for (const f of files.slice(keep)) {
+    try {
+      fs.unlinkSync(f.path);
+      log.info(`[audit] 保留策略: 删除超额审计轮转代 ${f.name}（保留最近 ${keep} 份）`);
+    } catch (e) {
+      log.warn(`[audit] 保留策略: 删除 ${f.name} 失败（${e.message}），跳过`);
+    }
+  }
+}
 const USER_NAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
 let USER_PW_MIN = 8; // 密码最小长度（settings.json 可调）
 let USER_LOCK_MAX_FAILS = 5; // 同一用户名连续失败上限（与 IP 级限流并行，双闸；settings.json 可调）
@@ -10451,6 +10510,7 @@ function defaultSettingsStore() {
     passwordMinLength: 8, // 密码最小长度
     keepDownloads: 10, // 下载包保留个数（增补轮四 N2，借鉴 restic forget --keep-last；0=不限）
     keepRaw: 0, // 爬取原文保留个数（增补轮十一 B1，同 keepDownloads 语义；默认 0=不限，与历史行为逐字节兼容）
+    auditKeep: 10, // 审计日志保留代数（增补轮十五 B1；轮转文件 audit-*.jsonl 按新→旧保留 N 份、超出删除；0=不限）
     taskTimeoutMinutes: 120, // 单任务执行超时（分钟，增补轮十三 B1；0=不限=历史行为；超时任务改判 failed 并释放账号队列）
     publishSchedule: { enabled: false, dailyCount: 1, dailyTime: "09:00", startDate: "", lastRunDate: "" }, // 定时发布
     // 任务通知（增补轮四 N1，借鉴 ntfy「POST 即推送」+ Cronicle job_complete payload）:
@@ -10568,6 +10628,8 @@ function applySettingsStore() {
   s.keepDownloads = clampInt(s.keepDownloads, 0, 200, 10);
   // keep-raw（增补轮十一 B1）: 0=不限（默认=历史行为）、越界钳 500 天花板
   s.keepRaw = clampInt(s.keepRaw, 0, 500, 0);
+  // audit-keep（增补轮十五 B1）: 0=不限、默认 10、天花板 50（每份约 5MB 轮转阈值，50 份已是 ~250MB 量级）
+  s.auditKeep = clampInt(s.auditKeep, 0, 50, 10);
   // task-timeout（增补轮十三 B1）: 0=不限（=历史行为）、上限 24h（1440 分钟）
   s.taskTimeoutMinutes = clampInt(s.taskTimeoutMinutes, 0, 1440, 120);
   // notify（增补轮四 N1）: 缺对象补默认、逐字段钳制规整; 启用但 URL 非 http(s) 一律 fail-closed 关闸。
@@ -10744,7 +10806,10 @@ function auditRecord(root, { user = null, action, target = "", ip = "", result =
         for (let i = 2; fs.existsSync(rotated); i++) {
           rotated = path.join(root, `audit-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${i}.jsonl`);
         }
-        try { fs.renameSync(file, rotated); } catch { /* 被占用等 → 本条继续追加原文件 */ }
+        try {
+          fs.renameSync(file, rotated);
+          if (settingsState.store) pruneAuditGenerations(root, settingsState.store.auditKeep); // 增补轮十五 B1
+        } catch { /* 被占用等 → 本条继续追加原文件 */ }
       }
     } catch { /* 不存在 → 直接创建 */ }
     const line = {
@@ -12098,7 +12163,7 @@ async function serveRouteInner(req, res, u) {
         const v = serveTruthyBool(body.allowSelfRegister);   // D6 同类补齐
         if (usersState.store.allowSelfRegister !== v) { usersState.store.allowSelfRegister = v; saveUsersStore(serveState.root); changed.push(`allowSelfRegister=${v}`); }
       }
-      for (const k of ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads", "keepRaw", "taskTimeoutMinutes"]) {
+      for (const k of ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads", "keepRaw", "taskTimeoutMinutes", "auditKeep"]) {
         if (body[k] !== undefined) { settingsState.store[k] = body[k]; changed.push(`${k}=${body[k]}`); }
       }
       // notify 段（增补轮四 N1）: 逐字段合并，applySettingsStore 统一钳制规整; 启用但 URL 非 http(s) 在此拒绝。

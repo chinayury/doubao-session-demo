@@ -574,3 +574,25 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | 本机 serve 实发 SIGTERM | 退出路径实测通过 |
 | 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 + tasksRunning 字段在位 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 20. 增补轮十五（2026-11-26）· 审计日志保留策略（资源治理轴补缺）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261126.md](./同类项目可借鉴要点清单-增补-20261126.md)。
+> 历史缺口：审计轮转代（audit-*.jsonl）自 v1.0.0 撞名自增起只增不删，长期部署审计目录无限增长。
+
+### 20.1 新增
+
+- `auditKeep`（默认 10 份、0=不限、钳 0–50）+ `pruneAuditGenerations`（mtime 新→旧保留、
+  活动 audit.jsonl 不动、轮转成功后调用）。08 页新增「审计日志保留」输入（160 键）。
+
+### 20.2 门禁实测（2026-11-26）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **433 [OK] / 0 FAIL**（静态 414 项） |
+| py selftest（零改动回归） | 301 [OK] / 0 FAIL |
+| check_fe 71,239 字符/1,950 行 / fe_idcheck 160 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
