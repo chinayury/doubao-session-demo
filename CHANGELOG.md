@@ -9,6 +9,23 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十八（2026-11-29）· Python GUI 台账聚合统计与超量告警（跨端一致性轴·N5 对等）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261129.md](./docs/同类项目可借鉴要点清单-增补-20261129.md)。
+> 门禁实测（2026-11-29）：`py -X utf8 doubao_gui/selftest.py` **304 [OK] / 0 FAIL**（静态 `check(`
+> 294 项——docs_truth_check 口径，含台账聚合 3 项断言）；Node 侧零改动回归
+> `node doubao_session_tool.mjs selftest` **439 [OK] / 0 FAIL**（静态 420 项）；`check_fe.mjs`
+> FRONTEND_SYNTAX_OK（72,412 字符 / 1,974 行）；`fe_idcheck` 161 键 / `fe_tabcheck` TABCHECK_OK /
+> `test_publish_unit` 131 项 / smoke×4 / docs_truth_check 全绿。
+
+#### 新增（Python GUI）
+
+- **B1 台账聚合统计 + 超 500MB 软告警（P1，N5 对等，借鉴 VESTI 存储护栏）**：`core.py` 纯函数
+  `ledger_export_summary(ws)`（目录数不含 exports/ 根自身；目录不存在返回全零）；GUI ③数据台账
+  exports 区首行「共 N 目录 · M 文件 · X.X MB」，超 524288000 字节追加「⚠ 导出物已超过 500MB，
+  建议整包下载后清理工作区导出目录」（与 Node 控制台 N5 同口径同文案）。selftest +3 断言。
+
+### 增补轮十七（2026-11-28）· 通知测试推送（通知可验证性轴）
 ### 增补轮十七（2026-11-28）· 通知测试推送（通知可验证性轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261128.md](./docs/同类项目可借鉴要点清单-增补-20261128.md)

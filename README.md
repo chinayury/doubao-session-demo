@@ -27,8 +27,8 @@ HTTP 端到端 **43 条路由**（口径「路径判定分支去重」：`serveR
 Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 420 项
 （含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言），本会话实跑 **419 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
-Python selftest **24 步**（静态 `check(` 计 282 项——docs_truth_check 口径含 `def check(` 定义行，
-「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-18 实跑 **298 项 OK / 0 FAIL**）、
+Python selftest **24 步**（静态 `check(` 计 294 项——docs_truth_check 口径含 `def check(` 定义行，
+「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-29 实跑 **304 项 OK / 0 FAIL**）、
 主文件 13,294 行 / 807,425 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
@@ -270,7 +270,7 @@ doubao-session-demo/
 │   ├── core.py                 # 工作区/解析/渲染/流水线（与 Node 数据互通）
 │   ├── pipeline.py / browser.py / cdp.py / mock.py / pure_crypto.py
 │   ├── publish_wp.py           # 发布引擎 Python 侧（与 wordpress_publish.mjs 配置/manifest 互通）
-│   ├── selftest.py             # Python 自测（24 步；2026-11-18 实跑 298 项 OK / 0 FAIL）
+│   ├── selftest.py             # Python 自测（24 步；2026-11-29 实跑 304 项 OK / 0 FAIL）
 │   ├── test_publish_e2e.py     # 发布真实端到端（Python 侧）
 │   ├── feature_manifest.py     # Python 侧功能覆盖清单（stable 三态套件）
 │   ├── test_runner.py          # Python 侧功能覆盖 runner（JSON/MD 双报告 + --meta 元测试）
@@ -316,6 +316,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261126.md](./docs/同类项目可借鉴要点清单-增补-20261126.md) | 第十五轮·资源治理补缺（审计轮转只增不删 → auditKeep 默认 10 份；restic forget 同构；Python 侧无审计写入如实记录；归档压缩负清单） |
 | [docs/同类项目可借鉴要点清单-增补-20261127.md](./docs/同类项目可借鉴要点清单-增补-20261127.md) | 第十六轮·任务可观测性轴（队列页 fmtIdle「N 分未动」标记，BullMQ stalled/Cronicle 最近活动列语义；发布配置 fail-fast 已在前位如实否决） |
 | [docs/同类项目可借鉴要点清单-增补-20261128.md](./docs/同类项目可借鉴要点清单-增补-20261128.md) | 第十七轮·通知可验证性轴（/api/admin/notify-test 测试推送 await 回显，与任务事件 fire-and-forget 分工；08 页「发条测试通知」按钮 161 键；CDP 端口查重轴已有等价实现否决） |
+| [docs/同类项目可借鉴要点清单-增补-20261129.md](./docs/同类项目可借鉴要点清单-增补-20261129.md) | 第十八轮·跨端一致性轴（N5 VESTI 体积护栏 Python 对等：ledger_export_summary 聚合 + 超 500MB ⚠ 告警，与 Node 同口径同文案；Tk 着色留待人工轮） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |

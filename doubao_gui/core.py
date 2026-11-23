@@ -669,6 +669,25 @@ def _pk_stamp():
     return f"{d.strftime('%Y%m%d_%H%M%S')}_{_PK_SEQ:03d}"
 
 
+def ledger_export_summary(ws):
+    """增补轮十八（N5 对等, 借鉴 VESTI 存储护栏）: exports/ 聚合统计——目录数/文件数/总字节。
+    纯函数无副作用, GUI 台账页展示与 Node 控制台 exportSummary 同口径; 目录不存在返回全零。"""
+    dirs = files = total = 0
+    try:
+        for _root, _dnames, fnames in os.walk(ws.exportDir):
+            dirs += 1  # 含根目录自身（与 Node「每会话一夹」目录计数一致: 根=exports/ 本身不计, 逐夹计）
+            dirs -= 1 if _root == ws.exportDir else 0
+            files += len(fnames)
+            for fn in fnames:
+                try:
+                    total += os.path.getsize(os.path.join(_root, fn))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return {"dirs": dirs, "files": files, "bytes": total}
+
+
 def package_exports(ws):
     entries = collect_export_entries(ws)
     if not entries:

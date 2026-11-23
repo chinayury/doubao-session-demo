@@ -103,6 +103,23 @@ def main():
     _prune_dir(_pr_dir, 0, r"\.html$", "raw")
     check("保留策略: _prune_dir keep=0 → 不限（不动任何文件）",
           len([f for f in os.listdir(_pr_dir) if f.endswith(".html")]) == 2)
+    # 增补轮十八（N5 对等, 借鉴 VESTI 存储护栏）: exports/ 聚合统计纯函数
+    from core import ledger_export_summary
+    _es_dir = os.path.join(tempfile.mkdtemp(prefix="es-summary-"), "exports")
+    os.makedirs(os.path.join(_es_dir, "会话A"), exist_ok=True)
+    os.makedirs(os.path.join(_es_dir, "会话B"), exist_ok=True)
+    with open(os.path.join(_es_dir, "会话A", "a.html"), "wb") as _f: _f.write(b"x" * 10)
+    with open(os.path.join(_es_dir, "会话A", "a.md"), "wb") as _f: _f.write(b"x" * 20)
+    with open(os.path.join(_es_dir, "会话B", "b.html"), "wb") as _f: _f.write(b"x" * 5)
+    _es = ledger_export_summary(type("W", (), {"exportDir": _es_dir})())
+    check("台账聚合: 2 目录·3 文件·35 字节（目录数不含 exports/ 根自身）",
+          _es["dirs"] == 2 and _es["files"] == 3 and _es["bytes"] == 35, str(_es))
+    _es0 = ledger_export_summary(type("W", (), {"exportDir": os.path.join(_es_dir, "不存在的目录")})())
+    check("台账聚合: 目录不存在 → 全零不抛错", _es0 == {"dirs": 0, "files": 0, "bytes": 0}, str(_es0))
+    with open(os.path.join(_es_dir, "loose.txt"), "wb") as _f: _f.write(b"x" * 7)
+    _es2 = ledger_export_summary(type("W", (), {"exportDir": _es_dir})())
+    check("台账聚合: 根下散文件计入 files、不计入 dirs", _es2["files"] == 4 and _es2["bytes"] == 42 and _es2["dirs"] == 2, str(_es2))
+
 
     print("===== 步骤 4  export =====")
     cmd_export(ws)

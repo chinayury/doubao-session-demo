@@ -640,3 +640,24 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe 72,412 字符/1,974 行 / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 镜像重建 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 23. 增补轮十八（2026-11-29）· Python GUI 台账聚合统计与超量告警（跨端一致性轴·N5 对等）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261129.md](./同类项目可借鉴要点清单-增补-20261129.md)。
+
+### 23.1 新增（Python GUI）
+
+- `core.py` 纯函数 `ledger_export_summary(ws)`（os.walk 计数；目录不含 exports/ 根；缺目录全零）；
+  GUI 台账 exports 区首行聚合 + 超 500MB ⚠ 告警（Node N5 同口径同文案）。selftest +3。
+
+### 23.2 门禁实测（2026-11-29）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `py -X utf8 doubao_gui/selftest.py` | **304 [OK] / 0 FAIL**（静态 294 项） |
+| node selftest（零改动回归） | 439 [OK] / 0 FAIL |
+| check_fe / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

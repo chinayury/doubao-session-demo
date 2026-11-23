@@ -1294,7 +1294,13 @@ class App:
             dirs = []
         self.export_text.configure(state="normal")
         self.export_text.delete("1.0", "end")
-        self.export_text.insert("end", ("\n".join("exports/" + d for d in dirs) if dirs else "（暂无导出产物）"))
+        # 增补轮十八（N5 对等, 借鉴 VESTI 存储护栏）: 聚合统计 + 超 500MB 软告警（与 Node 控制台同口径）
+        from core import ledger_export_summary
+        es = ledger_export_summary(ws)
+        summary = "共 %d 目录 · %d 文件 · %.1f MB" % (es["dirs"], es["files"], es["bytes"] / 1048576)
+        if es["bytes"] > 524288000:
+            summary += "\n" + "⚠ 导出物已超过 500MB，建议整包下载后清理工作区导出目录"
+        self.export_text.insert("end", summary + "\n" + ("\n".join("exports/" + d for d in dirs) if dirs else "（暂无导出产物）"))
         self.export_text.configure(state="disabled")
 
     # ---------- 事件泵 ----------
