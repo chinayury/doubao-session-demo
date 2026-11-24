@@ -258,11 +258,16 @@ const LINKS_TEXT =
 
 export function readLinks(linksPath) {
   if (!fs.existsSync(linksPath)) return [];
-  return fs
-    .readFileSync(linksPath, "utf8")
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#"));
+  const out = [];
+  const seen = new Set();
+  // 增补轮十九 B1: 手工编辑的清单可有整行重复——去重（保留首次出现顺序），
+  // 避免 crawl 对同一链接二次迭代、collect 的 existing 基准虚高。
+  for (const l of fs.readFileSync(linksPath, "utf8").split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("#"))) {
+    if (seen.has(l)) continue;
+    seen.add(l);
+    out.push(l);
+  }
+  return out;
 }
 
 function normalizeLink(tok, ws) {
@@ -882,9 +887,12 @@ export async function cmdCrawl(ws, { retries = 5, fetcher = null } = {}) {
   const links = readLinks(ws.linksPath);
   if (!links.length) { log.error("采集清单为空：先执行 init 或 collect"); return 1; }
   const manifest = ws.loadManifest();
-  let ok = 0, fail = 0, skip = 0;
+  let ok = 0, fail = 0, skip = 0, dup = 0; // 增补轮十九 B2: 清单内重复条目（同一会话不同写法的分享链接）
+  const seenSids = new Set();
   for (const url of links) {
     const sid = extractSessionId(url);
+    if (seenSids.has(sid)) { dup++; continue; } // 同一 sid 只跑一次
+    seenSids.add(sid);
     let rec = manifest[sid];
     if (rec) {
       // 断点续爬：已爬清单比对 —— 已完成/已有原文的记录跳过，失败记录重试
@@ -923,7 +931,7 @@ export async function cmdCrawl(ws, { retries = 5, fetcher = null } = {}) {
   }
   ws.saveManifest(manifest);
   if (settingsState.store) pruneRawDir(ws, settingsState.store.keepRaw); // 增补轮十一 B1: 仅 serve 模式治理 raw/
-  log.info(`爬取完成：成功 ${ok}，失败 ${fail}，跳过(已完成) ${skip}`);
+  log.info(`爬取完成：成功 ${ok}，失败 ${fail}，跳过(已完成) ${skip}${dup ? `，重复条目 ${dup}（同会话只跑一次）` : ""}`);
   if (fail) log.info("失败会话已登记 manifest，重跑 crawl/export 即自动重试（幂等）");
   return 0;
 }
@@ -4718,6 +4726,36 @@ export async function cmdSelftest() {
     step("步骤 2/12  collect 半自动采集（--text 模拟剪贴板产物）");
     cmdCollect(ws, { text: "https://www.doubao.com/thread/e005 https://www.doubao.com/thread/a001" });
     check("新增 e005、去重 a001（共 5 条）", readLinks(ws.linksPath).length === 5);
+    // 增补轮十九 B1/B2: 清单去重（源头 readLinks + crawl 循环按 sid 去重计数）——均用独立临时文件，不碰主工作区 links.txt
+    {
+      const linksTmp = path.join(tmp, "links-dedup.txt");
+      fs.writeFileSync(linksTmp, [
+        "https://www.doubao.com/thread/a001",
+        "https://www.doubao.com/thread/a001",
+        "# 注释行",
+        "",
+        "https://www.doubao.com/thread/b002",
+      ].join("\n"), "utf8");
+      check("清单去重: readLinks 去整行重复、剔注释/空行（5 行 → 2 条）", readLinks(linksTmp).length === 2,
+        JSON.stringify(readLinks(linksTmp)));
+    }
+    {
+      const cws = new Workspace(path.join(tmp, "crawl-dup"));
+      cws.ensureDirs();
+      // 同一 sid 的两种写法（query 变体）: 整行去重去不掉, 由 crawl 循环按 sid 去重计数
+      fs.writeFileSync(cws.linksPath, [
+        "https://www.doubao.com/thread/dup001",
+        "https://www.doubao.com/thread/dup001?from=share",
+      ].join("\n"), "utf8");
+      const capLog = [];
+      const origInfo = log.info;
+      log.info = (m) => { capLog.push(String(m)); };
+      try { await cmdCrawl(cws, { retries: 1, fetcher: async () => { throw new Error("模拟: 不可达"); } }); } finally { log.info = origInfo; }
+      const m2 = cws.loadManifest();
+      const summary = capLog.find((l) => l.includes("爬取完成")) || "";
+      check("清单去重: crawl 同 sid 只跑一次且汇总报「重复条目 1」",
+        Object.keys(m2).length === 1 && summary.includes("重复条目 1"), `keys=${Object.keys(m2).length} ${summary}`);
+    }
 
     step("步骤 3/12  crawl（注入抖动：a001 前 2 次失败；e005 模拟不可达）");
     const counter = new Map();

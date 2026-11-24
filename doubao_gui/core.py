@@ -366,9 +366,14 @@ def cmd_crawl(ws, retries=None, fetcher=None):
         return 1
     retries = settings.CRAWL_RETRIES if retries is None else retries
     manifest = ws.load_manifest()
-    ok = fail = skip = 0
+    ok = fail = skip = dup = 0  # 增补轮十九 B2: 清单内重复条目（同一会话不同写法的分享链接）
+    seen_sids = set()
     for url in links:
         sid = extract_session_id(url)
+        if sid in seen_sids:  # 同一 sid 只跑一次
+            dup += 1
+            continue
+        seen_sids.add(sid)
         rec = manifest.get(sid)
         if rec:
             if rec.get("status") in ("crawled", "exported", "verified", "deleted"):
@@ -405,7 +410,7 @@ def cmd_crawl(ws, retries=None, fetcher=None):
             log.error(f"[{sid}] {e}（已登记失败队列）")
     ws.save_manifest(manifest)
     _prune_dir(ws.rawDir, settings.KEEP_RAW, r"\.html$", "raw")  # 增补轮十二: 爬取原文保留策略
-    log.info(f"爬取完成：成功 {ok}，失败 {fail}，跳过(已完成) {skip}")
+    log.info(f"爬取完成：成功 {ok}，失败 {fail}，跳过(已完成) {skip}" + (f"，重复条目 {dup}（同会话只跑一次）" if dup else ""))
     if fail:
         log.info("失败会话已登记 manifest，重跑 crawl/export 即自动重试（幂等）")
     return 0

@@ -9,6 +9,26 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮十九（2026-11-30）· 采集清单去重治理（输入治理轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261130.md](./docs/同类项目可借鉴要点清单-增补-20261130.md)
+> （另否决两条已在前位的候选轴：Dockerfile HEALTHCHECK、publish --id 未命中提示）。
+> 门禁实测（2026-11-30）：`node doubao_session_tool.mjs selftest` **441 [OK] / 0 FAIL**（19 步；静态
+> `check(` 422 项——docs_truth_check 口径，含清单去重 2 项断言）；`py -X utf8 doubao_gui/selftest.py`
+> **306 [OK] / 0 FAIL**（静态 `check(` 296 项，含清单去重 2 项断言）；`check_fe.mjs` FRONTEND_SYNTAX_OK
+> （72,412 字符 / 1,974 行）；`fe_idcheck` 161 键 / `fe_tabcheck` TABCHECK_OK / `test_publish_unit`
+> 131 项 / smoke×4 / docs_truth_check 全绿。
+
+#### 修复（Node + Python GUI）
+
+- **B1 清单读取源头去重（P2）**：`readLinks` / `dedup.read_links` 此前只剔空行/注释，不去整行重复——
+  手工编辑的 links.txt 重复行导致 crawl 二次迭代、collect 基准虚高。现按「保留首次出现顺序」去重（双端）。
+- **B2 crawl 按会话 ID 去重 + 显式计数（P2）**：整行去重去不掉「同一会话不同写法」的链接
+  （如 `?from=share` 变体，`extractSessionId` 归一后同 sid）。`cmdCrawl`/`cmd_crawl` 循环内
+  `seenSids` 集合，同 sid 只跑一次，汇总行追加「重复条目 N（同会话只跑一次）」——与 collect 侧
+  「比对基准是会话 ID 而非链接原文」的既有口径三处一致。
+
+### 增补轮十八（2026-11-29）· Python GUI 台账聚合统计与超量告警（跨端一致性轴·N5 对等）
 ### 增补轮十八（2026-11-29）· Python GUI 台账聚合统计与超量告警（跨端一致性轴·N5 对等）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261129.md](./docs/同类项目可借鉴要点清单-增补-20261129.md)。

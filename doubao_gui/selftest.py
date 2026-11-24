@@ -119,6 +119,26 @@ def main():
     with open(os.path.join(_es_dir, "loose.txt"), "wb") as _f: _f.write(b"x" * 7)
     _es2 = ledger_export_summary(type("W", (), {"exportDir": _es_dir})())
     check("台账聚合: 根下散文件计入 files、不计入 dirs", _es2["files"] == 4 and _es2["bytes"] == 42 and _es2["dirs"] == 2, str(_es2))
+    # 增补轮十九 B1/B2: links 清单去重（源头 read_links + crawl 循环按 sid 去重）——独立临时文件, 不碰主工作区
+    from dedup import read_links as _read_links_dedup  # noqa: F811  (core 已 re-export, 此处显式取分包版)
+    _links_tmp = os.path.join(tempfile.mkdtemp(prefix="links-dedup-"), "links.txt")
+    with open(_links_tmp, "w", encoding="utf-8") as _f:
+        _f.write("https://www.doubao.com/thread/a001" + chr(10) +
+                 "https://www.doubao.com/thread/a001" + chr(10) +
+                 "# 注释行" + chr(10) + chr(10) +
+                 "https://www.doubao.com/thread/b002" + chr(10))
+    check("清单去重: read_links 去整行重复、剔注释/空行（5 行 → 2 条）", _read_links_dedup(_links_tmp) ==
+          ["https://www.doubao.com/thread/a001", "https://www.doubao.com/thread/b002"], str(_read_links_dedup(_links_tmp)))
+    _cw = Workspace(os.path.join(tempfile.mkdtemp(prefix="crawl-dup-"), "ws"))
+    _cw.ensure_dirs()
+    # 同一 sid 的两种写法（query 变体）: 整行去重去不掉, 由 crawl 循环按 sid 去重
+    with open(_cw.linksPath, "w", encoding="utf-8", newline=chr(10)) as _f:
+        _f.write("https://www.doubao.com/thread/dup001" + chr(10) + "https://www.doubao.com/thread/dup001?from=share" + chr(10))
+    def _boom(url, **kw):
+        raise RuntimeError("模拟: 不可达")
+    cmd_crawl(_cw, fetcher=_boom)
+    check("清单去重: crawl 同 sid 只跑一次（2 条变体链接 → manifest 仅 1 条记录）",
+          len(_cw.load_manifest()) == 1, str(list(_cw.load_manifest().keys())))
 
 
     print("===== 步骤 4  export =====")

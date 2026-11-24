@@ -661,3 +661,26 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 24. 增补轮十九（2026-11-30）· 采集清单去重治理（输入治理轴）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261130.md](./同类项目可借鉴要点清单-增补-20261130.md)。
+
+### 24.1 修复（双端）
+
+- **B1**：`readLinks` / `dedup.read_links` 源头去重（保留首次出现顺序）——手工编辑清单的整行重复
+  不再导致 crawl 二次迭代。
+- **B2**：`cmdCrawl`/`cmd_crawl` 循环 `seenSids` 集合，同 sid 只跑一次，汇总行「重复条目 N」——
+  覆盖同一会话不同写法链接（query 变体）的整行去重盲区。
+
+### 24.2 门禁实测（2026-11-30）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **441 [OK] / 0 FAIL**（静态 422 项） |
+| `py -X utf8 doubao_gui/selftest.py` | **306 [OK] / 0 FAIL**（静态 296 项） |
+| check_fe / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

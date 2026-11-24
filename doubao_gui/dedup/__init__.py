@@ -24,8 +24,16 @@ LINKS_TEXT = LINKS_HEADER + "\n".join(f"sample_data/thread_{n}.html" for n in SA
 def read_links(links_path):
     if not os.path.exists(links_path):
         return []
+    # 增补轮十九 B1: 手工编辑的清单可有整行重复——去重（保留首次出现顺序），与 Node readLinks 对齐
+    seen, out = set(), []
     with open(links_path, "r", encoding="utf-8") as f:
-        return [ln.strip() for ln in f.read().splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        for ln in f.read().splitlines():
+            t = ln.strip()
+            if not t or t.startswith("#") or t in seen:
+                continue
+            seen.add(t)
+            out.append(t)
+    return out
 
 
 def _is_unc_token(tok):
