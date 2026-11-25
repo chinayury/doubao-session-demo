@@ -1165,6 +1165,13 @@ def main():
     _drv3 = _WmDriver()
     cmd_collect(wm_ws, auto=True, collector=_drv3, force=True)
     check("A2: force → 全量枚举（watermark=0）且重新生成", _drv3.last_wm == 0, f"wm={_drv3.last_wm}")
+    # 增补轮二十 B1: sync_state 损坏 ≠ 不存在——load_json 留档后回退 0（与 Node loadSyncState 对齐, 防回归）
+    with open(os.path.join(wm_ws.root, "sync_state.json"), "w", encoding="utf-8") as _f:
+        _f.write("{ 半截 json")
+    _stc2 = _lss(wm_ws)
+    _arch = [f for f in os.listdir(wm_ws.root) if f.startswith("sync_state.json.corrupt-")]
+    check("sync 容错: 损坏 → 留档 + 回退 0（双端同构, 防静默游标重置）",
+          _stc2["syncedTo"] == 0 and len(_arch) == 1, f"syncedTo={_stc2['syncedTo']} archived={len(_arch)}")
     _stc = Workspace(os.path.join(tmp, "clamp"))
     _stc.ensure_dirs()
     _stc.save_cloud({"current_session_id": None, "whitelist": [],

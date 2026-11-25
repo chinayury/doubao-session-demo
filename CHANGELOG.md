@@ -9,6 +9,26 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮二十（2026-12-01）· sync_state 损坏容错对齐（状态文件容错一致性轴）
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261201.md](./docs/同类项目可借鉴要点清单-增补-20261201.md)。
+> 门禁实测（2026-12-01）：`node doubao_session_tool.mjs selftest` **444 [OK] / 0 FAIL**（19 步；静态
+> `check(` 425 项——docs_truth_check 口径，含 sync 容错 3 项断言）；`py -X utf8 doubao_gui/selftest.py`
+> **307 [OK] / 0 FAIL**（静态 `check(` 297 项，含 sync 容错 1 项防回归断言）；`check_fe.mjs`
+> FRONTEND_SYNTAX_OK（72,412 字符 / 1,974 行）；`fe_idcheck` 161 键 / `fe_tabcheck` TABCHECK_OK /
+> `test_publish_unit` 131 项 / smoke×4 / docs_truth_check 全绿。
+
+#### 修复（Node）
+
+- **B1 `loadSyncState` 损坏留档对齐（P2）**：此前 sync_state.json 损坏时**静默回退 0**——游标无故
+  重置且无迹可寻（用户看不到为何全量重枚举），原损坏文件还会被下一次 save 静默覆盖。现与
+  `loadBatchState`/`loadJson` 同构：解析失败或结构不对（数组/标量）→ 改名
+  `sync_state.json.corrupt-<ts>` + warn + 回退 0；留档失败仅 warn 不抛错（游标非业务数据，
+  不阻断 collect 主路径）。至此 manifest/cloud/batch/registry/sync 五类状态文件容错策略完全一致。
+- **B2 Python 防回归断言（P1）**：Python `load_sync_state` 走 `Workspace.load_json`，损坏留档
+  早已正确——补 selftest 断言锁定，防未来重构回退。
+
+### 增补轮十九（2026-11-30）· 采集清单去重治理（输入治理轴）
 ### 增补轮十九（2026-11-30）· 采集清单去重治理（输入治理轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261130.md](./docs/同类项目可借鉴要点清单-增补-20261130.md)

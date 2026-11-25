@@ -684,3 +684,26 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+---
+
+## 25. 增补轮二十（2026-12-01）· sync_state 损坏容错对齐（状态文件容错一致性轴）
+
+> 清单：[同类项目可借鉴要点清单-增补-20261201.md](./同类项目可借鉴要点清单-增补-20261201.md)。
+
+### 25.1 修复
+
+- **B1**：Node `loadSyncState` 对齐「损坏 ≠ 不存在」 doctrine——解析失败/结构不对 → 留档
+  `sync_state.json.corrupt-<ts>` + warn + 回退 0（此前静默回退，游标重置无迹可寻且损坏文件被
+  下次 save 覆盖）。至此五类状态文件（manifest/cloud/batch/registry/sync）容错策略完全一致。
+- **B2**：Python `load_sync_state`（走 `Workspace.load_json`，早已正确）补 selftest 防回归断言。
+
+### 25.2 门禁实测（2026-12-01）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **444 [OK] / 0 FAIL**（静态 425 项） |
+| `py -X utf8 doubao_gui/selftest.py` | **307 [OK] / 0 FAIL**（静态 297 项） |
+| check_fe / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

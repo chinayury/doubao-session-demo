@@ -3919,10 +3919,28 @@ const BATCH_STATE_FILE = "batch_state.json";
  * 这个文件只是游标，不参与业务数据，因此① 不进工作区整包 ② 清空业务数据时一并删掉。 */
 const SYNC_STATE_FILE = "sync_state.json";
 function loadSyncState(ws) {
+  const p = path.join(ws.root, SYNC_STATE_FILE);
+  let raw = null;
+  try { raw = fs.readFileSync(p, "utf8"); }
+  catch { return { syncedTo: 0, at: null, sessions: 0 }; } // 不存在 → 静默回退（首次运行的正常路径）
+  let j = null;
   try {
-    const j = JSON.parse(fs.readFileSync(path.join(ws.root, SYNC_STATE_FILE), "utf8"));
-    return { syncedTo: Number(j && j.syncedTo) || 0, at: (j && j.at) || null, sessions: Number(j && j.sessions) || 0 };
-  } catch { return { syncedTo: 0, at: null, sessions: 0 }; }
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) j = parsed; // 合法 JSON 但结构不对 → 同按损坏留档
+  } catch { /* 解析失败 → 留档 */ }
+  if (!j) {
+    // 增补轮二十 B1: 损坏 ≠ 不存在 —— 与 loadJson/loadBatchState/loadRegistry 同构:
+    // 先改名留档再按 0 回退。此前静默回退会让游标无故重置且无迹可寻（用户看不到为何全量重枚举）。
+    const corrupt = `${p}.corrupt-${Date.now()}`;
+    try {
+      fs.renameSync(p, corrupt);
+      log.warn(`[sync] ${SYNC_STATE_FILE} 损坏，已留档 ${path.basename(corrupt)}，本轮按全量枚举运行`);
+    } catch (e) {
+      log.warn(`[sync] ${SYNC_STATE_FILE} 损坏且留档失败（${e.message}），本轮按全量枚举运行`);
+    }
+    return { syncedTo: 0, at: null, sessions: 0 };
+  }
+  return { syncedTo: Number(j.syncedTo) || 0, at: j.at || null, sessions: Number(j.sessions) || 0 };
 }
 /** 记一笔水位线。maxUpd = 本次枚举到的最大 update_time；sessions = 本次枚举条数（仅用于日志）。 */
 function saveSyncState(ws, maxUpd, sessions) {
@@ -6431,6 +6449,22 @@ export async function cmdSelftest() {
     };
     await cmdCollect(wsArch, { auto: true, collector: drvArch });
     check("F2: 归档会话不抬水位线（syncedTo===1000，修复前为 99999）", loadSyncState(wsArch).syncedTo === 1000);
+    // 增补轮二十 B1: sync_state 损坏 ≠ 不存在——留档后回退 0（与 loadJson/loadBatchState 同构）
+    {
+      const scws = new Workspace(path.join(tmp, "sync-corrupt"));
+      scws.ensureDirs();
+      saveSyncState(scws, 6000, 2);
+      check("sync 容错: 正常水位线可读（6000）", loadSyncState(scws).syncedTo === 6000);
+      fs.writeFileSync(path.join(scws.root, SYNC_STATE_FILE), "{ 半截 json", "utf8");
+      const st = loadSyncState(scws);
+      const archived = fs.readdirSync(scws.root).filter((f) => f.startsWith(SYNC_STATE_FILE + ".corrupt-"));
+      check("sync 容错: 损坏 → 留档 + 回退 0（静默回退会让游标无故重置且无迹可寻）",
+        st.syncedTo === 0 && archived.length === 1 && !fs.existsSync(path.join(scws.root, SYNC_STATE_FILE)),
+        `syncedTo=${st.syncedTo} archived=${archived.length}`);
+      fs.writeFileSync(path.join(scws.root, SYNC_STATE_FILE), "[1,2,3]", "utf8");
+      const st2 = loadSyncState(scws);
+      check("sync 容错: 合法 JSON 但结构不对（数组）→ 同按损坏留档回退 0", st2.syncedTo === 0, JSON.stringify(st2));
+    }
     {
       // 用水位线驱动 recentConvEnumSrc 翻 2 页（fixture 依 verify 约定: 第 2 页才是 update_time=5000 的新会话）:
       // 正确水位线 1000 → 第 1 页含未采集的更新项(1200)不早停 → 第 2 页翻到新会话;
