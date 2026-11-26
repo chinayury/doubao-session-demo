@@ -9,6 +9,23 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮二十一（2026-12-02）· 设置白名单漂移防护
+
+> 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261202.md](./docs/同类项目可借鉴要点清单-增补-20261202.md)。
+> 门禁实测（2026-12-02）：`node doubao_session_tool.mjs selftest` **447 [OK] / 0 FAIL**（19 步；静态
+> `check(` 428 项——docs_truth_check 口径，含设置白名单 3 项断言）；`py -X utf8 doubao_gui/selftest.py`
+> **307 [OK] / 0 FAIL**（静态 `check(` 297 项，本轮无 Python 改动、全量复跑确认无回归）；
+> `check_fe.mjs` FRONTEND_SYNTAX_OK（72,412 字符 / 1,974 行）；`fe_idcheck` 161 键 /
+> `fe_tabcheck` TABCHECK_OK / `test_publish_unit` 131 项 / smoke×4 / docs_truth_check 全绿。
+
+- **feat: 设置白名单漂移防护（服务端 + UI 双闸 + CLI usage 锁定）**：数值型设置的新增要手工改三处
+  （`defaultSettingsStore()` 缺省键 / admin POST 白名单数组 / 08 页 FE 保存体 `parseInt` 写入），
+  此前无任何测试守护漏接线——漏一处表现为「UI 改了不生效」或「API 400」且静默无告警。
+  `cmdSelftest` 新增 3 条 fail-loud 断言：①`defaultSettingsStore()` 全部数值键（除钉死常量
+  `version`）必须都在 admin POST 白名单（服务端防漏接线）；②白名单每个键必须在 FE 保存体有
+  `<key>: parseInt` 写入（UI 防漏接线）；③跑 `help` 捕获 stdout 断言覆盖 `KNOWN_COMMANDS`
+  全 17 项（usage 手写清单防漂移）。无产品行为变更。
+
 ### 增补轮二十（2026-12-01）· sync_state 损坏容错对齐（状态文件容错一致性轴）
 
 > 调研与落地对照见 [docs/同类项目可借鉴要点清单-增补-20261201.md](./docs/同类项目可借鉴要点清单-增补-20261201.md)。

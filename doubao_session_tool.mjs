@@ -5838,6 +5838,28 @@ export async function cmdSelftest() {
       applySettingsStore();
 
       check("保留策略: settings 默认 auditKeep=10（轮转代保留份数）", defaultSettingsStore().auditKeep === 10);
+      // 增补轮二十一 B1: 设置白名单漂移防护——R13(taskTimeoutMinutes)/R15(auditKeep) 新增设置时
+      // 都手工改过 admin POST 白名单与 08 页 FE 保存体, 无 fail-loud 防护; 新增数值设置漏接线时
+      // 表现为「UI 改了不生效/API 400」且无任何测试报警。三端一致锁定:
+      const _wlNumeric = ["maxConcurrent", "loginMaxFails", "lockMinutes", "registerRatePerHour", "sessionHours", "passwordMinLength", "keepDownloads", "keepRaw", "taskTimeoutMinutes", "auditKeep"];
+      // version 是钉死常量(合并时恒为 1), 有意不进 POST 白名单——过滤
+      const _numDefaults = Object.keys(defaultSettingsStore()).filter((k) => typeof defaultSettingsStore()[k] === "number" && k !== "version");
+      check("设置白名单: defaultSettingsStore 全部数值键都在 admin POST 白名单（服务端防漏接线）",
+        _numDefaults.every((k) => _wlNumeric.includes(k)), `missing=${_numDefaults.filter((k) => !_wlNumeric.includes(k)).join(",")}`);
+      check("设置白名单: 08 页 FE 保存体覆盖全部数值键（UI 防漏接线）",
+        _wlNumeric.every((k) => new RegExp(k + ": parseInt").test(CONSOLE_HTML)), `missing=${_wlNumeric.filter((k) => !new RegExp(k + ": parseInt").test(CONSOLE_HTML)).join(",")}`);
+      {
+        // 增补轮二十一 B2: CLI 帮助覆盖全部 KNOWN_COMMANDS（usage 手写清单防漂移）
+        const origLog = console.log;
+        const lines = [];
+        console.log = (l) => lines.push(String(l));
+        let helpRc = -1;
+        try { helpRc = await main(["help"]); } finally { console.log = origLog; }
+        const text = lines.join("\n");
+        const allCmds = ["init", "collect", "crawl", "export", "publish", "verify", "report", "login", "probe", "scan", "delete", "run", "batch", "account", "reset", "serve", "selftest"];
+        check("CLI 帮助: usage 输出覆盖全部 17 个子命令（防手写清单漂移）",
+          helpRc === 0 && allCmds.every((c) => text.includes(c)), `rc=${helpRc} missing=${allCmds.filter((c) => !text.includes(c)).join(",")}`);
+      }
       settingsState.store.auditKeep = 9999;
       applySettingsStore();
       check("保留策略: auditKeep 越界钳制 9999→50（~250MB 天花板）", settingsState.store.auditKeep === 50);

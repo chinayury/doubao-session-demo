@@ -707,3 +707,26 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe / fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+## 26. 增补轮二十一（2026-12-02）· 设置白名单漂移防护
+
+> 清单：[同类项目可借鉴要点清单-增补-20261202.md](./同类项目可借鉴要点清单-增补-20261202.md)。
+
+### 26.1 新增（fail-loud 断言，无产品行为变更）
+
+- **B1**：数值型设置的新增此前要手工改三处——`defaultSettingsStore()` 缺省键、admin POST
+  白名单数组、08 页 FE 保存体 `parseInt` 写入——无测试守护漏接线，漏一处即「UI 改了不生效 /
+  API 400」且静默。`cmdSelftest` 新增 3 条断言把静默失败前移到测试期：
+  ① `defaultSettingsStore()` 全部数值键（除钉死常量 `version`）必须都在 admin POST 白名单；
+  ② 白名单每个键必须在 FE 保存体有 `<key>: parseInt` 写入；③ 跑 `help` 捕获 stdout 断言覆盖
+  `KNOWN_COMMANDS` 全 17 项（usage 手写清单防漂移）。
+
+### 26.2 门禁实测（2026-12-02）
+
+| 门禁 | 结果 |
+| --- | --- |
+| `node doubao_session_tool.mjs selftest` | **447 [OK] / 0 FAIL**（静态 428 项，+3 设置白名单） |
+| `py -X utf8 doubao_gui/selftest.py` | **307 [OK] / 0 FAIL**（静态 297 项；本轮无 Python 改动，全量复跑确认无回归） |
+| check_fe（72,412 字符 / 1,974 行）/ fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
+| 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
+| 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |

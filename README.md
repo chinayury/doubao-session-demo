@@ -24,12 +24,12 @@ probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **43 条路由**（口径「路径判定分支去重」：`serveRouteInner` 35 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 425 项
-（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言），本会话实跑 **419 项 OK / 0 FAIL**——
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 428 项
+（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言 + 3 项设置白名单断言），2026-12-02 实跑 **447 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
-Python selftest **24 步**（静态 `check(` 计 294 项——docs_truth_check 口径含 `def check(` 定义行，
-「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-11-29 实跑 **304 项 OK / 0 FAIL**）、
-主文件 13,366 行 / 811,753 字节、内嵌前端 CONSOLE_HTML 1,946 行 / 114,000 字符。
+Python selftest **24 步**（静态 `check(` 计 297 项——docs_truth_check 口径含 `def check(` 定义行，
+「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-12-02 实跑 **307 项 OK / 0 FAIL**）、
+主文件 13,387 行 / 813,876 字节、内嵌前端 CONSOLE_HTML 1,974 行 / 72,412 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -44,7 +44,7 @@ Python selftest **24 步**（静态 `check(` 计 294 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-12-01 实跑 444 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-12-02 实跑 447 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
 
@@ -319,6 +319,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261129.md](./docs/同类项目可借鉴要点清单-增补-20261129.md) | 第十八轮·跨端一致性轴（N5 VESTI 体积护栏 Python 对等：ledger_export_summary 聚合 + 超 500MB ⚠ 告警，与 Node 同口径同文案；Tk 着色留待人工轮） |
 | [docs/同类项目可借鉴要点清单-增补-20261130.md](./docs/同类项目可借鉴要点清单-增补-20261130.md) | 第十九轮·输入治理轴（readLinks/read_links 源头去重 + crawl 同 sid 去重显式计数，双端；HEALTHCHECK 与 publish 提示两轴已有等价实现否决） |
 | [docs/同类项目可借鉴要点清单-增补-20261201.md](./docs/同类项目可借鉴要点清单-增补-20261201.md) | 第二十轮·状态文件容错一致性轴（Node loadSyncState 损坏静默回退 → 留档+warn 对齐 doctrine；Python 侧早已正确补断言锁定；五类状态文件容错一致） |
+| [docs/同类项目可借鉴要点清单-增补-20261202.md](./docs/同类项目可借鉴要点清单-增补-20261202.md) | 第二十一轮·设置白名单漂移防护轴（数值设置三处手工接线无 fail-loud：服务端 POST 白名单 + 08 页 FE 保存体 + CLI usage 全 17 命令，3 条断言锁定；schema 自动派生负清单） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
@@ -352,8 +353,8 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 
 门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **444 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项 + 任务活动 2 项 + 通知测试 4 项 + 清单去重 2 项 + sync 容错 3 项断言）；
-`py -X utf8 doubao_gui/selftest.py` **298 项 OK / 0 FAIL**（步骤 1–24；回归确认）；
+`node doubao_session_tool.mjs selftest` **447 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项 + 任务活动 2 项 + 通知测试 4 项 + 清单去重 2 项 + sync 容错 3 项 + 设置白名单 3 项断言）；
+`py -X utf8 doubao_gui/selftest.py` **307 项 OK / 0 FAIL**（步骤 1–24；本轮无 Python 改动、全量复跑确认无回归）；
 `node check_fe.mjs` FRONTEND_SYNTAX_OK（72,412 字符 / 1,974 行）；`node scripts/fe_idcheck.mjs` 161 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；
