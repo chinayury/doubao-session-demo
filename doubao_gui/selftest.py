@@ -1817,11 +1817,11 @@ def main():
     check("图片路由: 私密文档+私有桶 → 短时效预签名", _rit({"imageTarget": "auto", "minioPrivateBucket": True}, "private") == "minio-presign")
     check("图片路由: 显式 wp-media/minio 强制覆盖", _rit(_rt_cfg, "publish", override="wp-media") == "wp-media"
           and _rit({"imageTarget": "minio", "minioPrivateBucket": True}, "private") == "minio-presign")
-    _sig = _spu("https://m.example/bucket/k/x.png", expires_in_sec=120, access_key="AKIAEXAMPLE", secret_key="SK",
+    _sig = _spu("https://m.example/bucket/k/x.png", expires_in_sec=120, access_key="example-id", secret_key="SK",
                 amz_date="20261025T000000Z")
     check("预签名 URL: X-Amz-Expires=120 可验证 + 含签名/凭据（私有桶短时效直链; / 按 RFC3986 严格编码）",
           "X-Amz-Expires=120" in _sig and "X-Amz-Signature=" in _sig
-          and "X-Amz-Credential=AKIAEXAMPLE%2F" in _sig, _sig[:120])
+          and "X-Amz-Credential=example-id%2F" in _sig, _sig[:120])
     check("images_need_retry: needRetry 标记命中、普通 error 不误伤",
           _inr([{"src": "a", "needRetry": True}]) is True and _inr([{"src": "a", "error": "x"}]) is False)
     # 私密文档图片成功路径: target=wp-media → 上传走 WP 媒体库, 产出 URL 绝不是匿名桶直链

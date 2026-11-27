@@ -100,7 +100,6 @@ for (const dir of INCLUDE_DIRS) {
 const outDir = path.join(ROOT, "release");
 fs.mkdirSync(outDir, { recursive: true });
 const out = path.join(outDir, `doubao-session-tool-v${VERSION}.zip`);
-if (fs.existsSync(out)) fs.rmSync(out);
 
 // 最小 ZIP 写入器（store 不压缩，零依赖）:
 //   选 store 而非 deflate 是刻意为之 —— 收录件以文本为主（Node 单文件已含 36KB 内嵌前端），
@@ -179,14 +178,27 @@ end.writeUInt32LE(0x06054b50, 0);
 end.writeUInt16LE(0, 4); end.writeUInt16LE(0, 6);
 end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
 end.writeUInt32LE(cdBuf.length, 12); end.writeUInt32LE(offset, 16); end.writeUInt16LE(0, 20);
-fs.writeFileSync(out, Buffer.concat([...locals, cdBuf, end]));
+const zip = Buffer.concat([...locals, cdBuf, end]);
+const temporary = `${out}.${crypto.randomUUID()}.tmp`;
+const fd = fs.openSync(temporary, "wx");
+try {
+  try {
+    fs.writeFileSync(fd, zip);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(temporary, out);
+} catch (error) {
+  fs.rmSync(temporary, { force: true });
+  throw error;
+}
 
-const md5 = crypto.createHash("md5").update(fs.readFileSync(out)).digest("hex");
+const md5 = crypto.createHash("md5").update(zip).digest("hex");
 const srcMd5 = crypto.createHash("md5").update(fs.readFileSync(path.join(ROOT, "doubao_session_tool.mjs"))).digest("hex");
 console.log(`RELEASE_OK v${VERSION}`);
 console.log(`zip: ${out}`);
 console.log(`zip md5: ${md5}`);
-console.log(`zip bytes: ${fs.statSync(out).size}`);
+console.log(`zip bytes: ${zip.length}`);
 console.log(`src md5: ${srcMd5}`);
 console.log(`entries: ${entries.length}`);
 for (const e of entries) console.log("  " + e.rel + "  " + e.data.length + " B");

@@ -321,6 +321,7 @@ doubao-session-demo/
 | [docs/同类项目可借鉴要点清单-增补-20261201.md](./docs/同类项目可借鉴要点清单-增补-20261201.md) | 第二十轮·状态文件容错一致性轴（Node loadSyncState 损坏静默回退 → 留档+warn 对齐 doctrine；Python 侧早已正确补断言锁定；五类状态文件容错一致） |
 | [docs/同类项目可借鉴要点清单-增补-20261202.md](./docs/同类项目可借鉴要点清单-增补-20261202.md) | 第二十一轮·设置白名单漂移防护轴（数值设置三处手工接线无 fail-loud：服务端 POST 白名单 + 08 页 FE 保存体 + CLI usage 全 17 命令，3 条断言锁定；schema 自动派生负清单） |
 | [docs/PUBLISH.md](./docs/PUBLISH.md) | 发布功能：采集文档 → WordPress 区块编辑器（图片自动转存 MinIO），配置/命令/测试 |
+| [同名发布包替换](./docs/同类项目可借鉴要点清单-增补-20261128-2.md) | 第 22 轮打包故障重现、上游实现对照及修复验证 |
 | [docs/开发日志.md](./docs/开发日志.md) | 开发问题闭环记录（现象 → 根因 → 解决方案；自 2026-11-17 起维护，更早排查见 BUGFIX-v0.1.0.md） |
 | [docs/导出归档Git化指南.md](./docs/导出归档Git化指南.md) | 用 git 仓库管理会话导出物的操作建议（文档级，不改代码行为） |
 | [docs/用户管理需求说明文档-v0.1.0-20261007.md](./docs/用户管理需求说明文档-v0.1.0-20261007.md) | 租户用户层需求说明（目标/非目标/裁剪理由；设计被 ARCHITECTURE §4.8 借鉴） |
@@ -351,18 +352,18 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-门禁与实测（**以实跑为准，不手写死数**；以下为 2026-11-18 v0.1.0 基线收尾实跑结果）：
+2026-11-28 第 22 轮在本机复跑以下门禁。发布脚本现在会在同目录中写完新 ZIP 再替换同名旧包，写入或重命名失败后旧包仍可使用。
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
 `node doubao_session_tool.mjs selftest` **447 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项 + 任务活动 2 项 + 通知测试 4 项 + 清单去重 2 项 + sync 容错 3 项 + 设置白名单 3 项断言）；
-`py -X utf8 doubao_gui/selftest.py` **307 项 OK / 0 FAIL**（步骤 1–24；本轮无 Python 改动、全量复跑确认无回归）；
+`py -X utf8 doubao_gui/selftest.py` **307 项 OK / 0 FAIL**（步骤 1–24）；
 `node check_fe.mjs` FRONTEND_SYNTAX_OK（72,412 字符 / 1,974 行）；`node scripts/fe_idcheck.mjs` 161 键全解析；
-`node scripts/fe_tabcheck.mjs` TABCHECK_OK（20 项）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
+`node scripts/fe_tabcheck.mjs` TABCHECK_OK（Windows 在通过后退出时触发已知 libuv 断言）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；
 `node scripts/smoke_tenant.mjs` **TENANT SMOKE PASS**；`py -X utf8 doubao_gui/smoke_gui.py` GUI SMOKE PASS；
 `py -X utf8 doubao_gui/dl_smoke.py` DL-SMOKE PASS；
-视觉验收：本地 serve 实测截图（账号接入 / 流水线作业 / 系统管理 / 登录遮罩）排版对齐、无截断溢出。
+历史视觉验收：本地 serve 截图（账号接入 / 流水线作业 / 系统管理 / 登录遮罩）排版对齐、无截断溢出。
 未实跑项：`test_publish_e2e.mjs` / `test_publish_e2e.py` / `smoke_publish_serve.mjs`（需真实 WP/MinIO 外网）、
-`test_traversal_guard.mjs`（需发布配置）、Docker 容器实跑（本机无 docker）——结论以对应文档与实施记录为准。
+`test_traversal_guard.mjs`（需发布配置）、PyInstaller 重打包及本机 Docker 验证。
 > **实跑口径说明**：本节为本基线会话的环境口径；需真实 WP/MinIO 的端到端项沿用
 > [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md) 门禁表与 [docs/SECURITY-v0.1.0.md](./docs/SECURITY-v0.1.0.md) §4.2
 > 在具备局域网环境会话的既有 PASS 记载，两类记载并存系环境差异，不矛盾。

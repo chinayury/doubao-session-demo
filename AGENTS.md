@@ -9,7 +9,7 @@
 |---|---|
 | 项目根目录 | 本仓库根目录（即本文件所在目录） |
 | GitLab 仓库 | `https://gitlab.cnesa.cn/yury/doubao-session-demo.git`（2026-11-18 首轮建仓，project id=25），默认分支 `main` |
-| 语言栈与运行时 | Node ≥21（单文件 ESM `doubao_session_tool.mjs` 零第三方依赖）+ Python ≥3.9（`py` = C:\Python314\python.exe；GUI 用 tkinter + `websocket-client>=1.6,<2`） |
+| 语言栈与运行时 | Node ≥21（单文件 ESM `doubao_session_tool.mjs` 零第三方依赖）+ Python ≥3.9（Windows 用 `py` 启动；GUI 用 tkinter + `websocket-client>=1.6,<2`） |
 | 版本声明位置 | 仅两处常量：Node `doubao_session_tool.mjs` 的 `const TOOL_VERSION`、Python `doubao_gui/setting.py` 的 `TOOL_VERSION`；实测 `node scripts/docs_truth_check.mjs` |
 | 构建/安装命令 | Node 无构建直跑；Python `py -m pip install -r requirements.txt`（唯一依赖 websocket-client） |
 | 验证命令 | `node --check` ×2；`node doubao_session_tool.mjs selftest`；`py -X utf8 doubao_gui/selftest.py`；`node check_fe.mjs`；`node scripts/fe_idcheck.mjs`；`node scripts/fe_tabcheck.mjs`；`node scripts/test_publish_unit.mjs`；`node scripts/smoke_serve.mjs`；`node scripts/smoke_tenant.mjs`；`py -X utf8 doubao_gui/smoke_gui.py`；`py -X utf8 doubao_gui/dl_smoke.py`；`node scripts/docs_truth_check.mjs`（未实跑项见 README「版本」节） |

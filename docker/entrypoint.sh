@@ -157,7 +157,11 @@ echo "[entrypoint] 工作区: $WORKSPACE"
 # 生效配置快照（借鉴 browserless 的 env 单一事实源）: compose 只替换自己在文件里引用过的变量，
 # 所以".env 里写了但 compose 没引用"的变量根本进不了容器 —— 这类"改了没生效"极难自查。
 # 把本次真正生效的配置整行打出来，排障时与 .env 逐项比对即可定位。
-echo "[entrypoint] 生效配置: BIND_HOST=$BIND_HOST | ALLOW_HOST=${ALLOW_HOST:-（未设）} | NOVNC_BIND=$NOVNC_BIND | VNC_PASSWORD=${VNC_PASSWORD:+已设置}${VNC_PASSWORD:-（未设置，按下方规则处理）} | TRUST_PROXY=${TRUST_PROXY:-0} | INSECURE_NO_AUTH=${INSECURE_NO_AUTH:-0}"
+vnc_password_status="未设置"
+if [ -n "$VNC_PASSWORD" ]; then
+  vnc_password_status="已设置"
+fi
+echo "[entrypoint] 生效配置: BIND_HOST=$BIND_HOST | ALLOW_HOST=${ALLOW_HOST:-（未设）} | NOVNC_BIND=$NOVNC_BIND | VNC_PASSWORD=$vnc_password_status | TRUST_PROXY=${TRUST_PROXY:-0} | INSECURE_NO_AUTH=${INSECURE_NO_AUTH:-0}"
 if [ "$BIND_HOST" = "0.0.0.0" ] && [ -z "$ALLOW_HOST" ]; then
   echo "[entrypoint] 提示: BIND_HOST 已放开到 0.0.0.0 但未设 ALLOW_HOST —— 已自动把探测到的本机 IP 加进 Host 白名单；若用域名/其它 IP 访问会被同源守卫 403，请在 .env 显式设 ALLOW_HOST。"
 fi

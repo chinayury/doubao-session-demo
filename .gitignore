@@ -22,6 +22,9 @@ tasks.json
 
 # 本地环境变量（compose 从中读取口令等敏感值，仅提交 .env.sample）
 .env
+.env.*
+!/.env.sample
+config.json
 
 # 发布配置（WordPress 应用密码 + MinIO Secret Key —— 等同凭据；加密版 publish.json.enc 同理）
 publish.json
@@ -33,9 +36,13 @@ publish.json.enc
 # Python 单机版浏览器运行时懒下载目录（含 200MB 级 chrome 解压产物）
 runtime/
 
-# PyInstaller 打包产物（几十 MB，构建时可再生）
-doubao_gui/dist/
-doubao_gui/build/
+# 本地构建产物、缓存与日志
+dist/
+build/
+target/
+node_modules/
+.cache/
+*.log
 
 # Python 缓存
 __pycache__/
@@ -54,9 +61,10 @@ release/
 /*.txt
 !/requirements.txt
 /*.html
-/cfx_*      # cfx_*: 调研 nodejs-puppeteer 项目时的抓取与笔记残留
-/nk_*       # nk_*: 同类
-/pyi_*      # pyi_*: PyInstaller 源码调研残留
+# 抓取的项目资料和 PyInstaller 源码调研残留
+/cfx_*
+/nk_*
+/pyi_*
 cip.rst
 opmode.rst
 usage.rst
@@ -76,12 +84,13 @@ jsdelivr.json
 /treeparse.py
 /test_parse.mjs
 /test_parse2.mjs
-/pr_readme.md   # 调研 pr_readme 时抓取的第三方 README
+# 抓取的第三方 README
+/pr_readme.md
 # 破损重定向留下的垃圾文件（内容均为 selftest 输出碎片）
 /never
 /ok')
 # 2026-10 调研残留（steel-browser 源码与拆解、归档草稿等，约 154MB，与交付物无关）
-/steel*     # steel.tgz / steel-src/ / steel_*.ts / steel_dockerfile / steel_docker_compose.yml
+/steel*
 /_scratch_archive/
 /tmp-repo-research/
 /.research/
@@ -89,8 +98,9 @@ jsdelivr.json
 /.tmp_*/
 /-p/
 /ab_tree.json;
-/8}
-/$null      # PowerShell `> $null` 误生成的文件
+/8[}]
+# PowerShell 重定向误生成的文件
+/$null
 
 # 自测/冒烟产物
 selftest_result.txt

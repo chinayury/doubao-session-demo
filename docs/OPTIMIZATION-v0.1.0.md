@@ -485,7 +485,7 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 
 ## 16. 增补轮九（2026-11-20）· Docker 构建修复 + selftest 环境隔离（测试机实机验证引入）
 
-> Docker 部署测试机（172.16.2.69，docker 29.7.2 / compose v5.5.0）首次对当前代码实机构建与运行验证。
+> Docker 部署测试机（docker 29.7.2 / compose v5.5.0）首次对当前代码实机构建与运行验证。
 > 验证链路：镜像构建 → 容器 healthy → 容器内 selftest 全绿 → /api/health version=0.1.0 →
 > /api/auth/status 正常 + 错误口令 401。策略更新：**一切改动以测试机真实落地执行成功为推送前置条件**。
 
@@ -503,7 +503,7 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | `node doubao_session_tool.mjs selftest` | **420 [OK] / 0 FAIL**（静态 `check(` 401 项） |
 | `py -X utf8 doubao_gui/selftest.py` | 298 [OK] / 0 FAIL（Python 侧零改动） |
 | check_fe / fe_idcheck / fe_tabcheck / test_publish_unit / smoke×4 / docs_truth_check | 全绿 |
-| **测试机（172.16.2.69）** | 镜像构建 OK · 容器 healthy · 容器内 selftest 全绿 · health version=0.1.0 · auth/status + 401 正确 |
+| **测试机** | 镜像构建 OK · 容器 healthy · 容器内 selftest 全绿 · health version=0.1.0 · auth/status + 401 正确 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
 
 ---
@@ -730,3 +730,9 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 | check_fe（72,412 字符 / 1,974 行）/ fe_idcheck 161 / fe_tabcheck / test_publish_unit 131 / smoke×4 / docs_truth_check | 全绿 |
 | 测试机 | zip 部署 + 容器内 selftest 全绿 + health version=0.1.0 |
 | 未实跑（如实） | test_publish_e2e ×2 / smoke_publish_serve / test_traversal_guard / exe 重打包 |
+
+## 27. 增补轮22（2026-11-28）· 发布包的同名替换
+
+写入失败和重命名失败的回归均验证旧 ZIP 摘要一致；四个并发打包进程退出后，最终包 CRC、中文文件名和全部成员内容校验通过。容器启动配置摘要在 noVNC 口令有值和空值两种情况下均只输出设置状态。
+
+本机实跑 Node 447 项（静态 428）、Python 307 项（静态 297）、发布单测 131 项。前端脚本 72,412 字符、模板 1,974 行，161 个 ID 均能解析。页签检查输出 TABCHECK_OK 后触发已知 Windows libuv 退出断言。服务、租户、GUI、下载冒烟和文档门禁均通过。
