@@ -231,6 +231,13 @@ docker compose logs --tail=50     # 应见 entrypoint 横幅 + 生效配置行
 
 ### 3.4 服务器更新流程
 
+需要独立重建相同 ZIP 时，先固定输入文件的内容和相对路径，再将
+`SOURCE_DATE_EPOCH` 设为同一非负十进制 Unix 秒数。Git 检出目录可以用
+`SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) node scripts/make_release.mjs`（POSIX shell）。
+发布记录应保存该秒数和 ZIP 的 SHA-256。脚本对所有条目使用 UTC，奇数秒向下取偶，
+可表示的范围为 1980-01-01 00:00:00 至 2107-12-31 23:59:58，超出时取最近端点。
+空值或非法值会中止打包。未设置变量时，仍按本地时区写入各文件的修改时间。
+
 ```bash
 # ① 本地打包（打印 zip md5 与源码 md5，务必留存）
 #    ⚠ 发布 zip 不随仓库预置分发——撰写/修订文档时点 release/ 下只有 7 个历史 zip，

@@ -7,10 +7,7 @@
 // 明确不收: release/（发布产物自身，含 218MB chrome 包）、doubao_gui/dist/、runtime/、
 //           *.bak*、doubao_workspace/、.zcode/、.trae/、selftest_result.txt（源码方式跑
 //           doubao_gui.py --selftest 会把自测输出写到 doubao_gui/ 根，属本地产物不入包）、
-//           src/ 与 templates/（Node 源码与控制台模板 —— 交付契约是「构建产物拷走即用」，
-//           zip 里的 doubao_session_tool.mjs 就是 scripts/build_concat.mjs 的产物；要改代码
-//           请取仓库完整源码，改 src/ 后构建再打包）——
-//           这些要么是构建产物，要么含凭据/会话记录，要么不属于交付契约。
+//           Node 源码直接取自仓库根目录的 doubao_session_tool.mjs。
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -20,6 +17,26 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
 const VERSION = (fs.readFileSync(path.join(ROOT, "doubao_session_tool.mjs"), "utf8").match(/const TOOL_VERSION = "([^"]+)"/) || [])[1];
 if (!VERSION) { console.error("VERSION_NOT_FOUND"); process.exit(1); }
+
+// ZIP 的 DOS 时间只精确到偶数秒，年份限于 1980..2107。
+function dosTimestamp(year, month, day, hour, minute, second) {
+  const y = Math.min(2107, Math.max(1980, year));
+  return {
+    dosDate: ((y - 1980) << 9) | (month << 5) | day,
+    dosTime: (hour << 11) | (minute << 5) | (second >> 1),
+  };
+}
+
+function sourceTimestamp(epoch) {
+  if (epoch === undefined) return null;
+  if (!/^\d+$/.test(epoch)) throw new Error("SOURCE_DATE_EPOCH must be a non-negative integer in seconds");
+  const min = Date.UTC(1980, 0, 1) / 1000;
+  const max = Date.UTC(2107, 11, 31, 23, 59, 58) / 1000;
+  const dt = new Date(Math.min(max, Math.max(min, Number(epoch))) * 1000);
+  return dosTimestamp(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(),
+    dt.getUTCHours(), dt.getUTCMinutes(), dt.getUTCSeconds());
+}
+const fixedTimestamp = sourceTimestamp(process.env.SOURCE_DATE_EPOCH);
 
 // 单文件（逐个校验存在性，缺失即 MISS 退出）
 const INCLUDE_FILES = [
@@ -118,17 +135,6 @@ function crc32(buf) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/** DOS 时间戳的日期域只有 7 位年份（1980..2107）。直接 `(year-1980)<<9` 遇到 1980 年之前的
- *  mtime 会下溢成垃圾日期（zip 里显示 2099 之类）。此处显式钳制（逻辑同主文件 dosDateField）。 */
-function dosDateField(dt) {
-  let y = dt.getFullYear();
-  if (y < 1980) y = 1980;
-  if (y > 2107) y = 2107;
-  const m = Math.min(12, Math.max(1, dt.getMonth() + 1));
-  const d = Math.min(31, Math.max(1, dt.getDate()));
-  return (((y - 1980) << 9) | (m << 5) | d) & 0xffff;
-}
-
 /** Info-ZIP Unicode Path Extra Field（0x7075）: version(1) + 文件名 CRC32(4) + UTF-8 名。
  *  通用头里的 bit11 只对「认识这个标志位」的解压软件有效，老工具会忽略它把中文名解成乱码。
  *  再写一份 0x7075 就是双保险: 两类实现各有一路能拿到正确文件名。
@@ -149,9 +155,9 @@ let offset = 0;
 for (const e of entries) {
   const nameBuf = Buffer.from(`doubao-session-tool-v${VERSION}/${e.rel}`, "utf8");
   const crc = crc32(e.data);
-  const dt = e.mtime || new Date();
-  const dosTime = ((dt.getHours() << 11) | (dt.getMinutes() << 5) | (dt.getSeconds() >> 1)) & 0xffff;
-  const dosDate = dosDateField(dt);
+  const dt = e.mtime;
+  const { dosDate, dosTime } = fixedTimestamp ?? dosTimestamp(dt.getFullYear(), dt.getMonth() + 1,
+    dt.getDate(), dt.getHours(), dt.getMinutes(), dt.getSeconds());
   const extra = zipUnicodePathExtra(nameBuf);
 
   const lh = Buffer.alloc(30);
