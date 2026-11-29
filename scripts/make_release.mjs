@@ -90,6 +90,8 @@ function walkDir(relDir) {
   while (stack.length) {
     const rel = stack.pop();
     for (const name of fs.readdirSync(path.join(ROOT, rel)).sort()) {
+      // 仅根目录的 .env.sample 是交付模板，由 INCLUDE_FILES 显式收录。
+      if (name === ".env" || name.startsWith(".env.")) continue;
       const child = rel + name;
       const st = fs.statSync(path.join(ROOT, child));
       if (st.isDirectory()) {
@@ -207,4 +209,5 @@ console.log(`zip md5: ${md5}`);
 console.log(`zip bytes: ${zip.length}`);
 console.log(`src md5: ${srcMd5}`);
 console.log(`entries: ${entries.length}`);
+console.log(`zip sha256: ${crypto.createHash("sha256").update(zip).digest("hex")}`);
 for (const e of entries) console.log("  " + e.rel + "  " + e.data.length + " B");

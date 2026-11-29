@@ -239,28 +239,27 @@ docker compose logs --tail=50     # 应见 entrypoint 横幅 + 生效配置行
 空值或非法值会中止打包。未设置变量时，仍按本地时区写入各文件的修改时间。
 
 ```bash
-# ① 本地打包（打印 zip md5 与源码 md5，务必留存）
+# ① 本地打包，保存输出的 zip sha256，供服务器和下载端核对
 #    ⚠ 发布 zip 不随仓库预置分发——撰写/修订文档时点 release/ 下只有 7 个历史 zip，
 #    release/doubao-session-tool-v0.1.0.zip 需由本步产出（见 docs/RELEASE-v0.1.0.md「发布件」）；
 #    未产出前后续步骤无物可传。
 node scripts/make_release.mjs
-#    RELEASE_OK v0.1.0 / zip: release/doubao-session-tool-v0.1.0.zip / zip md5: <记下来> / src md5: <记下来>
-#    （输出格式见 make_release.mjs:184-192；VERSION 直接取自 TOOL_VERSION，:21）
+#    zip sha256 为整个 ZIP 的 64 位十六进制摘要。zip md5 和 src md5 仍可用于既有流程。
 #    ⚠ 新旧 0.1.0 的 version 输出相同，服务器核对请用此处打印的 src md5 对照容器内
 #    /app/doubao_session_tool.mjs 的 md5sum（本套件定稿时点基准 0c42adcfc4758cfd88d2695891ee0f5e，
 #    见 docs/RELEASE-v0.1.0.md「版本号说明」）
 
-# ② 上传解压并核对完整性（防止 scp 截断）
-scp release/doubao-session-tool-v0.1.0.zip user@server:/opt/
-ssh user@server "cd /opt && unzip -o doubao-session-tool-v0.1.0.zip -d doubao-session-tool-v0.1.0 && md5sum doubao-session-tool-v0.1.0.zip"
-#    与①的 zip md5 一致再继续
+# ② 上传后校验整个包，校验成功才解压。将占位符替换为①的 zip sha256。
+stage=$(ssh user@server 'mktemp -d') || exit 1
+scp release/doubao-session-tool-v0.1.0.zip "user@server:$stage/" || exit 1
+ssh user@server "cd '$stage' && echo '<ZIP_SHA256>  doubao-session-tool-v0.1.0.zip' | sha256sum -c - && unzip -q doubao-session-tool-v0.1.0.zip" || exit 1
 
 # ③ 替换源文件（.env 与 data/ 绝不覆盖；按需拷贝，不整目录 rsync 以免带入本地工作区）
 #    根级文件列表 = scripts/make_release.mjs INCLUDE_FILES 的根级条目（make_release.mjs:25-56，
 #    打包时逐个校验存在性、缺失即 MISS 退出）。⚠ Dockerfile 会 COPY wordpress_publish.mjs（:72），
 #    缺了它 docker compose build 直接失败。
-ssh user@server "cd /opt/doubao-session-tool-v0.1.0/doubao-session-tool-v0.1.0 && \
-  for f in doubao_session_tool.mjs wordpress_publish.mjs check_fe.mjs README.md CHANGELOG.md ARCHITECTURE.md SECURITY.md requirements.txt Dockerfile docker-compose.yml .env.sample .gitignore .gitattributes .dockerignore; do cp -f \$f /opt/doubao-session-demo/; done && \
+ssh user@server "cd '$stage/doubao-session-tool-v0.1.0' && \
+  for f in doubao_session_tool.mjs wordpress_publish.mjs check_fe.mjs README.md CHANGELOG.md ARCHITECTURE.md SECURITY.md LICENSE requirements.txt Dockerfile docker-compose.yml .env.sample .gitignore .gitattributes .dockerignore; do cp -f \$f /opt/doubao-session-demo/; done && \
   mkdir -p /opt/doubao-session-demo/docker /opt/doubao-session-demo/scripts /opt/doubao-session-demo/doubao_gui && \
   cp -f docker/entrypoint.sh /opt/doubao-session-demo/docker/ && \
   cp -rf scripts/. /opt/doubao-session-demo/scripts/ && \

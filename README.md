@@ -352,7 +352,7 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-2026-11-29 第 23 轮在本机复跑以下门禁。独立重建发布包时可设置 `SOURCE_DATE_EPOCH` 固定 ZIP 时间戳。在两个文件时间和时区均不同的目录中，88 个成员的发布包逐字节一致。普通打包仍使用各文件的修改时间。用法见[服务器更新流程](./docs/DEPLOY-v0.1.0.md#34-服务器更新流程)。
+2026-11-30 第 24 轮在本机复跑以下门禁。用 `node scripts/make_release.mjs` 打包后，可用输出的 `zip sha256` 核对上传或下载的 ZIP。递归打包会跳过 `.env`、`.env.*`，根目录的部署模板 `.env.sample` 随包提供。用同一份源文件独立重建时，可设置 `SOURCE_DATE_EPOCH` 固定 ZIP 时间戳。用法见[服务器更新流程](./docs/DEPLOY-v0.1.0.md#34-服务器更新流程)。
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
 `node doubao_session_tool.mjs selftest` **447 项 OK / 0 FAIL**（19 步；含通知/保留策略 16 项 + 错误分类/完整性账本 6 项 + 定时发布时区 3 项 + 环境隔离 1 项 + keepRaw 4 项 + 任务超时 4 项 + 停机/水位 3 项 + 审计保留 4 项 + 任务活动 2 项 + 通知测试 4 项 + 清单去重 2 项 + sync 容错 3 项 + 设置白名单 3 项断言）；
 `py -X utf8 doubao_gui/selftest.py` **307 项 OK / 0 FAIL**（步骤 1–24）；
