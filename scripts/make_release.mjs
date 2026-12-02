@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -127,7 +128,8 @@ const out = path.join(outDir, `doubao-session-tool-v${VERSION}.zip`);
 //   早期版本只写 UTF-8 字节却不置 bit11、也没有 0x7075 Unicode Path Extra Field，
 //   老解压工具（部分 Windows 资源管理器版本、非 UTF-8 locale 下的 Python zipfile）会把
 //   docs/ 下的中文文件名解成乱码。
-function crc32(buf) {
+// Node 21、22.0 和 22.1 没有 zlib.crc32，仍使用原有算法。
+const crc32 = zlib.crc32 ?? function crc32Fallback(buf) {
   let c, crc = 0xffffffff;
   for (let n = 0; n < buf.length; n++) {
     c = (crc ^ buf[n]) & 0xff;
@@ -135,7 +137,7 @@ function crc32(buf) {
     crc = c ^ (crc >>> 8);
   }
   return (crc ^ 0xffffffff) >>> 0;
-}
+};
 
 /** Info-ZIP Unicode Path Extra Field（0x7075）: version(1) + 文件名 CRC32(4) + UTF-8 名。
  *  通用头里的 bit11 只对「认识这个标志位」的解压软件有效，老工具会忽略它把中文名解成乱码。
