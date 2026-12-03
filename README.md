@@ -1,5 +1,17 @@
 # doubao-session-tool v0.1.0
 
+> 开发者：智维ITMSKY
+> 版权：Copyright (C) 2026 智维ITMSKY
+> 官网：http://www.itmsky.com
+> 许可证：GNU Affero General Public License v3.0 or later（AGPL-3.0-or-later，见 [LICENSE](./LICENSE)）
+> SPDX-License-Identifier: AGPL-3.0-or-later
+>
+> 本程序是自由软件：你可以遵照 GNU Affero 通用公共许可证第3版或后续版本的规定，重新分发和/或修改它。
+> 本程序旨在广泛共享，但不提供任何担保；甚至不包含适销性和特定用途适用性的默示保证。
+> 详情请参阅 GNU Affero General Public License。
+> 如果你修改本程序并通过网络向公众提供服务（SaaS、Web、API等在线服务），你必须向该服务的使用者提供对应修改后的完整源代码。
+> 你应当随本程序一同收到 GNU Affero General Public License 的副本；如未收到，详见 https://www.gnu.org/licenses/。
+
 > Node.js 单文件零依赖 CLI + HTTP 控制台 · Python Tk GUI 单机版 · Docker Compose 服务器版
 > 版本 v0.1.0（2026-11-18 全新基线：本版本为干净初始版，包含此前全部功能积累——六层流水线 + 发布链路 +
 > 租户用户体系 + 同类项目借鉴落地成果；版本号锁定 v0.1.0，后续按同版本增补演进）。
@@ -347,7 +359,7 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 任务通知 webhook（ntfy/JSON）、下载包保留策略、台账多词搜索、导出物聚合统计、定时发布倒计时（状态行
 显式标注服务器时区——Docker 默认 UTC 时的 09:00 语义不再含混）、爬取错误分类重试（确定性 403/404/410
 不盲重试）、导出完整性哈希账本（verify 防篡改/损坏检测）、单任务执行超时护栏（默认 120 分钟，挂死任务
-改判 failed 并释放账号队列）内置。许可证 GPLv3（根目录 LICENSE）。
+改判 failed 并释放账号队列）内置。许可与版权信息见本文顶部，完整许可证见根目录 [LICENSE](./LICENSE)。
 功能面的排查修复与优化记录见 [docs/BUGFIX-v0.1.0.md](./docs/BUGFIX-v0.1.0.md) 与
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
