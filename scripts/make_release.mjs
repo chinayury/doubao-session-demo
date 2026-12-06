@@ -13,11 +13,13 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { buildThirdPartyArtifacts } from "./generate_third_party.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
 const VERSION = (fs.readFileSync(path.join(ROOT, "doubao_session_tool.mjs"), "utf8").match(/const TOOL_VERSION = "([^"]+)"/) || [])[1];
 if (!VERSION) { console.error("VERSION_NOT_FOUND"); process.exit(1); }
+const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 
 // ZIP 的 DOS 时间只精确到偶数秒，年份限于 1980..2107。
 function dosTimestamp(year, month, day, hour, minute, second) {
@@ -71,11 +73,13 @@ const INCLUDE_FILES = [
   "scripts/make_browser_manifest.py",
   "scripts/build_exe.bat",
   "scripts/make_release.mjs", // 自身: 下一个版本直接用 zip 里的脚本再造包
+  "scripts/generate_third_party.mjs",
 ];
 // 目录（递归收录全部文件；dist/ 与 __pycache__ 等构建产物按需过滤）
 const INCLUDE_DIRS = [
   "docs/",
   "doubao_gui/",
+  "third_party/",
 ];
 
 // 目录递归时的排除规则（路径分隔符统一成 / 后匹配）:
@@ -116,6 +120,22 @@ for (const dir of INCLUDE_DIRS) {
     entries.push({ rel, data: fs.readFileSync(path.join(ROOT, rel)), mtime: fs.statSync(path.join(ROOT, rel)).mtime });
   }
 }
+
+// 增补轮二十八 B1/B2: 发布包便携清单 + 可离线复现的第三方声明/SBOM。
+const thirdParty = buildThirdPartyArtifacts(ROOT);
+entries.push(
+  { rel: "THIRD_PARTY_NOTICES.txt", data: Buffer.from(thirdParty.notices, "utf8"), mtime: new Date(0) },
+  { rel: "sbom.spdx.json", data: Buffer.from(thirdParty.spdx, "utf8"), mtime: new Date(0) },
+);
+const releaseManifest = {
+  version: 1,
+  kind: "release",
+  versionInfo: VERSION,
+  generatedAt: fixedTimestamp ? new Date(Number(process.env.SOURCE_DATE_EPOCH) * 1000).toISOString() : new Date(0).toISOString(),
+  files: entries.map((entry) => ({ path: entry.rel, size: entry.data.length, sha256: sha256(entry.data) }))
+    .sort((a, b) => a.path.localeCompare(b.path)),
+};
+entries.push({ rel: "FILE-MANIFEST.json", data: Buffer.from(JSON.stringify(releaseManifest, null, 2) + "\n", "utf8"), mtime: new Date(0) });
 
 const outDir = path.join(ROOT, "release");
 fs.mkdirSync(outDir, { recursive: true });

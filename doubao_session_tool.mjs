@@ -1833,6 +1833,36 @@ async function collectExportEntries(ws) {
   return entries;
 }
 
+/** 生成随 ZIP 分发的便携清单（增补轮二十八 B1）。只白名单序列化路径与导出元数据，
+ *  绝不复制分享 token、Cookie、发布配置或登录态；清单自身不进入 files，避免自引用。 */
+function portableManifestEntry(entries, ws, kind) {
+  const recs = Object.values(ws.loadManifest());
+  const files = entries.map((entry) => {
+    const rel = String(entry.name || "").replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!rel || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split("/").includes("..")) {
+      throw new Error(`便携清单拒绝不安全路径: ${entry.name}`);
+    }
+    let rec = null;
+    for (const candidate of recs) {
+      const dir = String(candidate.export_dir || "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/$/, "");
+      if (!dir) continue;
+      const shortPrefix = dir.startsWith("exports/") ? dir.slice("exports/".length) + "/" : dir + "/";
+      if (rel.startsWith(dir + "/") || rel.startsWith(shortPrefix)) { rec = candidate; break; }
+    }
+    return {
+      path: rel,
+      size: entry.data.length,
+      sha256: crypto.createHash("sha256").update(entry.data).digest("hex"),
+      sessionId: rec && rec.conversation_id != null ? String(rec.conversation_id) : null,
+      title: rec && rec.title != null ? String(rec.title) : null,
+      exportedAt: rec && rec.exported_at != null ? String(rec.exported_at) : null,
+    };
+  }).sort((a, b) => a.path.localeCompare(b.path));
+  const doc = { version: 1, kind, generatedAt: new Date().toISOString(), files };
+  const name = kind === "workspace" ? "portable-manifest.json" : "manifest.json";
+  return { name, data: Buffer.from(JSON.stringify(doc, null, 2) + "\n", "utf8"), mtime: new Date() };
+}
+
 /** 下载包保留策略（增补轮四 N2，借鉴 restic forget --keep-last）: 按 mtime 新→旧保留 keep 个 zip、超出删除。
  *  keep=0 表示不限（语义与 restic「空策略拒绝」相反方向: 这里 0 是显式的「不限」，负值在 settings 钳制层已拦截）。
  *  按账号 downloadDir 独立施策（= restic 按 host/paths 分组语义: 多账号互不挤占配额）。
@@ -1894,13 +1924,15 @@ export async function packageExports(ws) {
     log.info("[package] 没有可打包的导出文件（需先完成步骤 3 爬取落地 / 步骤 4 验证）");
     return { ok: false, error: "没有可打包的导出文件（需先完成步骤 3 爬取落地 / 步骤 4 验证）" };
   }
+  const payloadCount = entries.length;
+  entries.push(portableManifestEntry(entries, ws, "export"));
   const zipBuf = await buildZipAsync(entries);
   fs.mkdirSync(ws.downloadDir, { recursive: true });
   const name = `doubao_exports_${pkStamp()}.zip`;
   await fs.promises.writeFile(path.join(ws.downloadDir, name), zipBuf);
-  log.info(`[package] 已打包 ${entries.length} 个文件 → downloads/${name}（${(zipBuf.length / 1048576).toFixed(2)} MB）`);
+  log.info(`[package] 已打包 ${payloadCount} 个文件 + 便携清单 → downloads/${name}（${(zipBuf.length / 1048576).toFixed(2)} MB）`);
   if (settingsState.store) pruneDownloads(ws, settingsState.store.keepDownloads); // 增补轮四 N2
-  return { ok: true, file: name, size: zipBuf.length, count: entries.length, mtime: new Date().toISOString() };
+  return { ok: true, file: name, size: zipBuf.length, count: entries.length, payloadCount, mtime: new Date().toISOString() };
 }
 
 /** 步骤 4 结束后自动打包（手动点「验证内容」与一键打包模式都会走到这里）；失败只告警不影响验证结论。
@@ -4409,6 +4441,7 @@ export async function cmdExport(ws, { retries = 5, fetcher = null } = {}) {
     rec.title = title;
     rec.safe_title = safe;
     rec.export_dir = path.relative(ws.root, outDir);
+    rec.exported_at = exportedAt;
     rec.files = { html: path.relative(ws.root, htmlPath), md: path.relative(ws.root, mdPath) };
     // 增补轮七 B2（借鉴 restic check --read-data 语义）：导出完整性哈希账本——
     // 写盘时钉 sha256，verify 重算比对，防导出物静默损坏/被外部改动（与 Python 端字段同名 file_hashes）
@@ -5290,6 +5323,34 @@ export async function cmdSelftest() {
     check("队列自动推进: 两个任务均完成", tA.status === "done" && tB.status === "done");
     check("任务历史可按账号列出", listTasks({ accountId: accA.id, limit: 10 }).length >= 3);
 
+    // 增补轮二十八 B3: 排队/执行时长分解与账号级积压 ETA（固定时钟，避免真实时序抖动）。
+    const timingNow = Date.parse("2026-12-06T12:00:00.000Z");
+    const timingQueued = taskTiming({ status: "queued", createdAt: "2026-12-06T11:59:00Z", startedAt: null, finishedAt: null }, timingNow);
+    const timingRunning = taskTiming({ status: "running", createdAt: "2026-12-06T11:50:00Z", startedAt: "2026-12-06T11:55:00Z", finishedAt: null }, timingNow);
+    const timingDone = taskTiming({ status: "done", createdAt: "2026-12-06T11:40:00Z", startedAt: "2026-12-06T11:45:00Z", finishedAt: "2026-12-06T11:50:00Z" }, timingNow);
+    check("任务时长: queued/running/done 的排队与执行时长分解正确",
+      timingQueued.queueWaitMs === 60000 && timingQueued.runMs === null
+      && timingRunning.queueWaitMs === 300000 && timingRunning.runMs === 300000
+      && timingDone.queueWaitMs === 300000 && timingDone.runMs === 300000);
+    check("任务时长: 缺字段/未来时间不产生 NaN 或负值",
+      taskTiming({ status: "done", createdAt: null }, timingNow).runMs === null
+      && taskTiming({ status: "running", createdAt: "2026-12-06T13:00:00Z", startedAt: "2026-12-06T13:01:00Z" }, timingNow).runMs === null);
+    tasks.set("timing-done", { id: "timing-done", accountId: "timing-test", status: "done", createdAt: "2026-12-06T11:00:00Z", startedAt: "2026-12-06T11:01:00Z", finishedAt: "2026-12-06T11:10:00Z" });
+    tasks.set("timing-failed", { id: "timing-failed", accountId: "timing-test", status: "failed", createdAt: "2026-12-06T11:20:00Z", startedAt: "2026-12-06T11:21:00Z", finishedAt: "2026-12-06T11:30:00Z" });
+    tasks.set("timing-queued", { id: "timing-queued", accountId: "timing-test", status: "queued", createdAt: "2026-12-06T11:59:00Z", startedAt: null, finishedAt: null });
+    const timingStats = queueStatsForAccount("timing-test", timingNow, 60);
+    check("队列 ETA: 最近 60 分钟 done+failed 计入吞吐并计算清空时间",
+      timingStats.queued === 1 && timingStats.sampleCount === 2 && timingStats.estimatedDrainMinutes === 30);
+    tasks.set("timing-no-sample-queued", { id: "timing-no-sample-queued", accountId: "timing-no-sample", status: "queued", createdAt: "2026-12-06T11:59:00Z", startedAt: null, finishedAt: null });
+    check("队列 ETA: 无积压优先返回 0，无样本有积压返回 null",
+      queueStatsForAccount("timing-empty", timingNow, 60).estimatedDrainMinutes === 0
+      && queueStatsForAccount("timing-no-sample", timingNow, 60).estimatedDrainMinutes === null);
+    tasks.delete("timing-done"); tasks.delete("timing-failed"); tasks.delete("timing-queued"); tasks.delete("timing-no-sample-queued");
+    check("队列页: 等待/执行/ETA/8 列静态锚点在位",
+      CONSOLE_HTML.includes("queueWaitMs") && CONSOLE_HTML.includes("runMs")
+      && CONSOLE_HTML.includes("estimatedDrainMinutes") && CONSOLE_HTML.includes("样本不足")
+      && CONSOLE_HTML.includes("td0.colSpan = 8"));
+
     // 10.4b 跨账号调度: 全局并发上限占满时其它账号只能排队；容量释放后必须被"全局唤醒"推进 ——
     // 否则低峰账号的队列再无人 pump，即使长期空闲也永久饥饿（活锁回归）
     const prevMax = SERVE_MAX_CONCURRENT;
@@ -5786,6 +5847,23 @@ export async function cmdSelftest() {
       check("zip: 1980 年前的 mtime 钳制为 1980-01-01（旧代码会下溢成垃圾年份）",
         dosDateField(new Date(1970, 0, 1)) === ((1 << 5) | 1));
       check("zip: 2107 年后的 mtime 钳制为 2107-12-31", dosDateField(new Date(2200, 11, 31)) === (((2107 - 1980) << 9) | (12 << 5) | 31));
+      check("zip: 工作区包同时保留状态 manifest 与便携 portable-manifest",
+        cd.some((e) => e.name === "manifest.json") && cd.some((e) => e.name === "portable-manifest.json"));
+      const pmEntry = portableManifestEntry(
+        [{ name: "exports/会话甲/会话甲.md", data: Buffer.from("# 导出内容", "utf8") }],
+        { loadManifest: () => ({ shareToken: { export_dir: "exports/会话甲", conversation_id: "cid-123", title: "会话甲", exported_at: "2026-12-06T12:00:00+08:00", url: "https://example.test/secret" } }) },
+        "export",
+      );
+      const pmDoc = JSON.parse(pmEntry.data.toString("utf8"));
+      check("便携清单: 文件大小/SHA-256/会话ID/标题/导出时间正确",
+        pmDoc.version === 1 && pmDoc.kind === "export" && pmDoc.files.length === 1
+        && pmDoc.files[0].size === Buffer.byteLength("# 导出内容")
+        && pmDoc.files[0].sha256 === crypto.createHash("sha256").update("# 导出内容").digest("hex")
+        && pmDoc.files[0].sessionId === "cid-123" && pmDoc.files[0].title === "会话甲"
+        && pmDoc.files[0].exportedAt === "2026-12-06T12:00:00+08:00");
+      check("便携清单: 不含分享 token/URL/自引用",
+        !pmEntry.data.toString("utf8").includes("shareToken") && !pmEntry.data.toString("utf8").includes("example.test")
+        && !pmDoc.files.some((f) => f.path === pmEntry.name));
 
       const reread = loadUsersStore(tmpT);
       check("用户库持久化: 重读字段完整（2 用户 / bob 绑 acc-2）", reread.users.length === 2 && reread.users[1].accountId === "acc-2");
@@ -7740,6 +7818,60 @@ function listTasks({ accountId = null, limit = 50 } = {}) {
   return out.slice(0, lim);
 }
 
+function taskTimeMs(value) {
+  if (!value) return null;
+  const ms = Date.parse(String(value).replace(" ", "T"));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** 增补轮二十八 B3: 只派生排队/执行时长，不迁移 tasks.json 历史 schema。 */
+function taskTiming(task, nowMs = Date.now()) {
+  const created = taskTimeMs(task.createdAt);
+  const started = taskTimeMs(task.startedAt);
+  const finished = taskTimeMs(task.finishedAt);
+  let queueWaitMs = null;
+  let runMs = null;
+  if (created !== null) {
+    if (task.status === "queued") {
+      queueWaitMs = nowMs >= created ? nowMs - created : null;
+    } else if (task.status === "running") {
+      if (started !== null && started >= created && nowMs >= started) {
+        queueWaitMs = started - created;
+        runMs = nowMs - started;
+      }
+    } else if (task.status === "done" || task.status === "failed") {
+      if (started !== null && finished !== null && started >= created && finished >= started) {
+        queueWaitMs = started - created;
+        runMs = finished - started;
+      } else if (started === null && finished !== null && finished >= created) {
+        queueWaitMs = finished - created;
+      }
+    }
+  }
+  return { queueWaitMs, runMs };
+}
+
+function serializeTask(task, nowMs = Date.now()) {
+  return { ...task, exec: undefined, ...taskTiming(task, nowMs) };
+}
+
+/** 按完整任务集计算账号级积压 ETA；done/failed 都释放执行槽，均计入窗口吞吐。 */
+function queueStatsForAccount(accountId, nowMs = Date.now(), windowMinutes = 60) {
+  const list = [...tasks.values()].filter((t) => t.accountId === accountId);
+  const queued = list.filter((t) => t.status === "queued").length;
+  const windowMs = Math.max(1, Number(windowMinutes) || 60) * 60000;
+  let sampleCount = 0;
+  for (const task of list) {
+    if (task.status !== "done" && task.status !== "failed") continue;
+    const finished = taskTimeMs(task.finishedAt);
+    if (finished === null || finished > nowMs || finished < nowMs - windowMs) continue;
+    sampleCount++;
+  }
+  const avgFinishedPerMinute = sampleCount / (windowMs / 60000);
+  const estimatedDrainMinutes = queued === 0 ? 0 : (sampleCount > 0 ? Math.ceil(queued / avgFinishedPerMinute) : null);
+  return { queued, windowMinutes: windowMs / 60000, sampleCount, avgFinishedPerMinute, estimatedDrainMinutes, lowSample: sampleCount > 0 && sampleCount < 3 };
+}
+
 function taskById(id) {
   return tasks.get(id) || null;
 }
@@ -8173,7 +8305,7 @@ const CONSOLE_HTML = [
   '    <div class="sec-head"><span class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4.6"/><path d="M8 9.8v2.4l1.9 1.4"/><path d="M15.5 7.5h5M15.5 12h5M15.5 16.5h5"/></svg></span><div class="tt"><span class="eyebrow">PHASE 05 · QUEUE</span><h2>执行队列</h2></div></div>',
   '    <p class="sec-sub">任务按账号排队执行，不同账号之间并行推进。</p>',
   '    <div class="muted" id="taskInfo">正在加载…</div>',
-  '    <div class="tbl"><table><thead><tr><th>状态</th><th>账号</th><th>任务</th><th>开始时间</th><th>用时</th><th>进度</th><th>操作</th></tr></thead><tbody id="taskList"></tbody></table></div>',
+  '    <div class="tbl"><table><thead><tr><th>状态</th><th>账号</th><th>任务</th><th>入队时间</th><th>排队等待</th><th>执行时长</th><th>进度</th><th>操作</th></tr></thead><tbody id="taskList"></tbody></table></div>',
   '    <div class="row"><input class="txt" id="taskClearConfirm" placeholder="键入大写 DELETE 后可清空任务历史"><button id="btnTaskClear">清空任务历史</button></div>',
   '    <div class="panel" id="taskPanel" style="display:none"></div>',
   '    <div class="nextbar"><span class="lbl">收尾</span><button data-next="sec-danger" id="nextDanger" style="display:none">前往管理区：06 · 危险操作</button><span class="muted" id="doneAll">作业区五步到此完成。危险操作 / 成员与租户 / 系统管理 仅系统管理员可见。</span></div>',
@@ -9404,6 +9536,14 @@ const CONSOLE_HTML = [
   '    if (m < 60) return m + " 分 " + ss + " 秒";',
   '    return Math.floor(m / 60) + " 时 " + (m % 60) + " 分";',
   '  }',
+  '  function fmtMs(ms) {',
+  '    if (ms == null || isNaN(ms)) return "-";',
+  '    var sec = Math.max(0, Math.round(ms / 1000));',
+  '    if (sec < 60) return sec + " 秒";',
+  '    var m = Math.floor(sec / 60), ss = sec % 60;',
+  '    if (m < 60) return m + " 分 " + ss + " 秒";',
+  '    return Math.floor(m / 60) + " 时 " + (m % 60) + " 分";',
+  '  }',
   '  /* 账号下拉: 选项来自 s.accounts，尽量保持用户当前选择不被刷新打断 */',
   '  function renderAccounts(s) {',
   '    var accounts = s.accounts || [];',
@@ -9435,9 +9575,12 @@ const CONSOLE_HTML = [
   '  /* ⑤ 任务线程表: 最多最近 30 条（后端已截断）；每行可跳到该任务日志 */',
   '  function renderTasks(s) {',
   '    var list = s.tasks || [];',
-  '    var running = 0, queued = 0;',
-  '    list.forEach(function (t) { if (t.status === "running") running++; else if (t.status === "queued") queued++; });',
-  '    el.taskInfo.textContent = "共 " + list.length + " 条（最近）· 执行中 " + running + " · 排队 " + queued + (s.resetting ? " · 正在清空/重置" : "");',
+  '    var running = 0;',
+  '    list.forEach(function (t) { if (t.status === "running") running++; });',
+  '    var qs = s.queueStats || {};',
+  '    var queued = typeof qs.queued === "number" ? qs.queued : list.filter(function (t) { return t.status === "queued"; }).length;',
+  '    var etaText = queued === 0 ? "无积压" : (qs.estimatedDrainMinutes == null ? "样本不足" : ("积压清空约 " + qs.estimatedDrainMinutes + " 分钟" + (qs.lowSample ? "（低样本）" : "")));',
+  '    el.taskInfo.textContent = "共 " + list.length + " 条（最近）· 执行中 " + running + " · 排队 " + queued + " · " + etaText + (s.resetting ? " · 正在清空/重置" : "");',
   '    var selWanted = curTaskId || "";',
   '    el.logTaskSel.textContent = "";',
   '    var optAll = document.createElement("option");',
@@ -9456,7 +9599,7 @@ const CONSOLE_HTML = [
   '    if (!list.length) {',
   '      var tr0 = document.createElement("tr");',
   '      var td0 = document.createElement("td");',
-  '      td0.colSpan = 7;',
+  '      td0.colSpan = 8;',
   '      td0.className = "muted";',
   '      td0.textContent = "（暂无任务记录）";',
   '      tr0.appendChild(td0);',
@@ -9476,7 +9619,9 @@ const CONSOLE_HTML = [
   '    }',
   '    list.forEach(function (t) {',
   '      var tr = document.createElement("tr");',
-  '      var cells = [t.status, t.accountId, t.label + (t.mode ? ("（" + t.mode + "）") : ""), fmtTime(t.createdAt), fmtDuration(t.startedAt || t.createdAt, t.finishedAt), ((t.progress && t.progress.step) ? String(t.progress.step).slice(0, 40) : "-") + fmtIdle(t)];',
+  '      var waitText = typeof t.queueWaitMs === "number" ? fmtMs(t.queueWaitMs) : (t.startedAt ? fmtDuration(t.createdAt, t.startedAt) : (t.status === "queued" ? fmtDuration(t.createdAt, null) : "-"));',
+  '      var runText = typeof t.runMs === "number" ? fmtMs(t.runMs) : (t.status === "queued" ? "-" : fmtDuration(t.startedAt, t.finishedAt));',
+  '      var cells = [t.status, t.accountId, t.label + (t.mode ? ("（" + t.mode + "）") : ""), fmtTime(t.createdAt), waitText, runText, ((t.progress && t.progress.step) ? String(t.progress.step).slice(0, 40) : "-") + fmtIdle(t)];',
   '      cells.forEach(function (c) { var td = document.createElement("td"); td.textContent = (c == null ? "-" : c); tr.appendChild(td); });',
   '      var tdBtn = document.createElement("td");',
   '      var b = document.createElement("button");',
@@ -11051,13 +11196,15 @@ async function collectWorkspaceEntries(ws) {
 async function packageWorkspace(ws, accountId) {
   const entries = await collectWorkspaceEntries(ws);
   if (!entries.length) return { ok: false, error: "工作区还没有可打包的数据（清单/导出均为空）" };
+  const payloadCount = entries.length;
+  entries.push(portableManifestEntry(entries, ws, "workspace"));
   fs.mkdirSync(ws.downloadDir, { recursive: true });
   const name = `doubao_workspace_${accountId}_${pkStamp()}.zip`;
   const zipBuf = await buildZipAsync(entries);
   await fs.promises.writeFile(path.join(ws.downloadDir, name), zipBuf);
-  log.info(`[workspace] 已打包账号 ${accountId} 工作区 ${entries.length} 个文件 → downloads/${name}（${(zipBuf.length / 1048576).toFixed(2)} MB，不含 chrome-profile 登录态）`);
+  log.info(`[workspace] 已打包账号 ${accountId} 工作区 ${payloadCount} 个文件 + 便携清单 → downloads/${name}（${(zipBuf.length / 1048576).toFixed(2)} MB，不含 chrome-profile 登录态）`);
   if (settingsState.store) pruneDownloads(ws, settingsState.store.keepDownloads); // 增补轮四 N2
-  return { ok: true, file: name, size: zipBuf.length, count: entries.length };
+  return { ok: true, file: name, size: zipBuf.length, count: entries.length, payloadCount };
 }
 
 /* ---- 打包准入 Limiter（serve-F8③）: 并发+队列双上限 + 同账号互斥 ----
@@ -11198,7 +11345,8 @@ function serveStatusSnapshot(root, reg, accountId) {
   // 老前端与外部脚本按原字段名读取不受影响。
   const myTasks = listTasks({ accountId: acc.id, limit: 30 });
   const running = myTasks.find((t) => t.status === "running") || null;
-  const queued = myTasks.filter((t) => t.status === "queued").length;
+  const queueStats = queueStatsForAccount(acc.id);
+  const queued = queueStats.queued;
   return {
     ok: true,
     tool: TOOL_NAME, // 标识字段: 端口被占时用于识别"占用者是否为本工具的控制台"
@@ -11213,7 +11361,8 @@ function serveStatusSnapshot(root, reg, accountId) {
     resetting: serveState.resetting,
     anyRunning: anyRunning(),
     activeTasks: runningCount(),
-    tasks: myTasks.map((t) => ({ ...t, exec: undefined })),
+    tasks: myTasks.map((t) => serializeTask(t)),
+    queueStats,
     manifestCounts,
     cloudSessions,
     linksCount: readLinks(ws.linksPath).length,
@@ -12393,7 +12542,7 @@ async function serveRouteInner(req, res, u) {
     const limit = Math.max(1, Math.min(1000, parseInt(u.searchParams.get("limit") || "50", 10) || 50));
     const list = listTasks({ accountId, limit });
     // F11: count 改为过滤后的列表长度（此前恒返回 tasks.size 总数，与返回的 tasks 数组对不上）
-    return serveJson(res, 200, { ok: true, accountId, limit, count: list.length, tasks: list.map((t) => ({ ...t, exec: undefined })) });
+    return serveJson(res, 200, { ok: true, accountId, limit, count: list.length, tasks: list.map((t) => serializeTask(t)) });
   }
   if (p === "/api/tasks/clear") {
     if (method !== "POST") return notAllowed();

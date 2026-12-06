@@ -33,6 +33,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildThirdPartyArtifacts } from "./generate_third_party.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -127,6 +128,25 @@ function collectFacts() {
   facts.gui_py_files = fs.readdirSync(path.join(ROOT, "doubao_gui")).filter((f) => f.endsWith(".py") && fs.statSync(path.join(ROOT, "doubao_gui", f)).isFile()).length;
   facts.docs_md = fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).length;
 
+  // 增补轮二十八 B2: 第三方声明/SBOM 必须可生成、可解析且必需组件齐全。
+  facts.third_party_components = 0;
+  facts.third_party_required_ok = false;
+  facts.third_party_spdx_ok = false;
+  facts.third_party_error = "";
+  try {
+    const artifacts = buildThirdPartyArtifacts(ROOT, {});
+    const spdx = JSON.parse(artifacts.spdx);
+    const ids = new Set(artifacts.components.map((c) => c.id));
+    const required = ["node-base-image", "websocket-client", "chrome-for-testing", "debian-chromium", "debian-novnc", "debian-websockify", "debian-tini"];
+    facts.third_party_components = artifacts.components.length;
+    facts.third_party_required_ok = required.every((id) => ids.has(id));
+    facts.third_party_spdx_ok = spdx.spdxVersion === "SPDX-2.3" && Array.isArray(spdx.packages) && spdx.packages.length === artifacts.components.length + 1;
+    if (!facts.third_party_required_ok) facts.third_party_error = "required component missing";
+    if (!facts.third_party_spdx_ok) facts.third_party_error = "invalid SPDX document";
+  } catch (error) {
+    facts.third_party_error = String(error && error.message || error);
+  }
+
   // release 版本带（按语义序）
   if (exists("release")) {
     const vers = fs.readdirSync(path.join(ROOT, "release"))
@@ -191,6 +211,10 @@ for (const [k, v] of Object.entries(facts)) {
 console.log(`  路由明细: serve eq=${facts._routes_detail.serve_eq_branches} startsWith=${facts._routes_detail.serve_startsWith_branches} 去重=${facts.routes_serve} | auth eq=${facts._routes_detail.auth_eq_branches} 去重=${facts.routes_auth}`);
 
 let bad = 0;
+if (facts.third_party_error || !facts.third_party_required_ok || !facts.third_party_spdx_ok) {
+  console.log(`DOCS TRUTH FAIL — third-party compliance: ${facts.third_party_error || "required/SPDX check failed"}`);
+  bad++;
+}
 if (pairs.length) {
   for (const p of pairs) {
     const [k, expect] = p.split("=");
@@ -200,6 +224,8 @@ if (pairs.length) {
     if (!ok) bad++;
   }
   console.log(bad ? `DOCS TRUTH ASSERT FAIL — ${bad} 项不符` : "DOCS TRUTH ASSERT PASS");
+} else if (bad) {
+  // 合规失败已在上方输出，避免被后续 else-if 的 OK 覆盖。
 } else if (facts.release_include_missing.length) {
   console.log(`DOCS TRUTH WARN — make_release INCLUDE_FILES 缺文件: ${facts.release_include_missing.join(", ")}`);
   bad = 1;

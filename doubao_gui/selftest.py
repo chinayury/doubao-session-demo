@@ -282,6 +282,19 @@ def main():
         check("打包组: 两个 zip 条目数一致且非空（互不覆盖）",
               len(z1.namelist()) == len(z2.namelist()) == r_pk1["count"] and r_pk1["count"] >= 2,
               f"n1={len(z1.namelist())} n2={len(z2.namelist())}")
+        portable = json.loads(z1.read("manifest.json").decode("utf-8"))
+        import hashlib as _hashlib
+        check("便携清单: count=payload+1 且文件集合与 ZIP 一致",
+              r_pk1["count"] == r_pk1["payloadCount"] + 1 == len(z1.namelist())
+              and {x["path"] for x in portable["files"]} == set(z1.namelist()) - {"manifest.json"})
+        check("便携清单: 每项大小/SHA-256 与 ZIP 实际字节一致",
+              all(x["size"] == len(z1.read(x["path"]))
+                  and x["sha256"] == _hashlib.sha256(z1.read(x["path"])).hexdigest()
+                  for x in portable["files"]))
+        check("便携清单: 无自引用/分享 token/URL 字段",
+              "manifest.json" not in {x["path"] for x in portable["files"]}
+              and all(set(x) == {"path", "size", "sha256", "sessionId", "title", "exportedAt"}
+                      for x in portable["files"]))
 
     print("===== 步骤 9  batch 分批流水线 =====")
     ws2 = Workspace(os.path.join(tmp, "batch"))

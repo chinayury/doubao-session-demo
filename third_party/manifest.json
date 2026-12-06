@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "scope": "direct-dependencies-only",
+  "complete": false,
+  "notes": "本清单覆盖发布包直接依赖与 Dockerfile 直接声明组件，不声称包含完整 apt 传递依赖或镜像内全部文件。Debian 版权快照取自项目测试机容器；Chrome for Testing 仅记录版本、摘要与条款入口。",
+  "components": [
+    {
+      "id": "node-base-image",
+      "name": "node:22-bookworm-slim",
+      "versionSource": "dockerfile:base",
+      "license": "MIT",
+      "copyright": "Node.js contributors",
+      "source": "https://github.com/nodejs/node",
+      "licenseFile": null,
+      "notes": "版本为 Dockerfile 固定的完整镜像引用，包含 digest。"
+    },
+    {
+      "id": "websocket-client",
+      "name": "websocket-client",
+      "versionSource": "requirements",
+      "license": "Apache-2.0",
+      "copyright": "websocket-client contributors",
+      "source": "https://github.com/websocket-client/websocket-client",
+      "licenseFile": "third_party/licenses/websocket-client-1.9.2.LICENSE",
+      "notes": "requirements.txt 声明版本范围；随包许可证快照来自本机 1.9.2。"
+    },
+    {
+      "id": "chrome-for-testing",
+      "name": "Chrome for Testing",
+      "versionSource": "browserRuntime",
+      "license": "LicenseRef-Google-Chrome-Terms",
+      "copyright": "Google LLC",
+      "source": "https://developer.chrome.com/docs/chromedriver/downloads/version-selection",
+      "licenseFile": null,
+      "termsUrl": "https://policies.google.com/terms",
+      "notes": "Python GUI 懒下载的 Windows Chrome 运行时，不等于 Debian chromium 包。"
+    },
+    {
+      "id": "debian-chromium",
+      "name": "chromium",
+      "versionSource": "dockerfile:chromium",
+      "license": "BSD-3-Clause",
+      "copyright": "The Chromium Authors. All rights reserved.",
+      "source": "https://packages.debian.org/bookworm/chromium",
+      "licenseFile": "third_party/licenses/debian/chromium.copyright"
+    },
+    {
+      "id": "debian-fonts-noto-cjk",
+      "name": "fonts-noto-cjk",
+      "versionSource": "dockerfile:fonts-noto-cjk",
+      "license": "OFL-1.1",
+      "copyright": "2010-2012, Google Corporation",
+      "source": "https://packages.debian.org/bookworm/fonts-noto-cjk",
+      "licenseFile": "third_party/licenses/debian/fonts-noto-cjk.copyright"
+    },
+    {
+      "id": "debian-fonts-liberation",
+      "name": "fonts-liberation",
+      "versionSource": "dockerfile:fonts-liberation",
+      "license": "GPL-2.0-only",
+      "copyright": "(C) 2007 Red Hat, Inc. All rights reserved.",
+      "source": "https://packages.debian.org/bookworm/fonts-liberation",
+      "licenseFile": "third_party/licenses/debian/fonts-liberation.copyright",
+      "notes": "版权文件包含字体嵌入与物理产品分发例外，以随附文本为准。"
+    },
+    {
+      "id": "debian-ca-certificates",
+      "name": "ca-certificates",
+      "versionSource": "dockerfile:ca-certificates",
+      "license": "MPL-2.0",
+      "copyright": "Mozilla Contributors",
+      "source": "https://packages.debian.org/bookworm/ca-certificates",
+      "licenseFile": "third_party/licenses/debian/ca-certificates.copyright"
+    },
+    {
+      "id": "debian-xvfb",
+      "name": "xvfb",
+      "versionSource": "dockerfile:xvfb",
+      "license": "MIT",
+      "copyright": "X.Org Foundation and contributors",
+      "source": "https://packages.debian.org/bookworm/xvfb",
+      "licenseFile": "third_party/licenses/debian/xvfb.copyright"
+    },
+    {
+      "id": "debian-x11vnc",
+      "name": "x11vnc",
+      "versionSource": "dockerfile:x11vnc",
+      "license": "GPL-2.0-only",
+      "copyright": "Karl J. Runge and contributors",
+      "source": "https://packages.debian.org/bookworm/x11vnc",
+      "licenseFile": "third_party/licenses/debian/x11vnc.copyright"
+    },
+    {
+      "id": "debian-novnc",
+      "name": "novnc",
+      "versionSource": "dockerfile:novnc",
+      "license": "MPL-2.0",
+      "copyright": "2011-2012, Joel Martin",
+      "source": "https://packages.debian.org/bookworm/novnc",
+      "licenseFile": "third_party/licenses/debian/novnc.copyright"
+    },
+    {
+      "id": "debian-websockify",
+      "name": "websockify",
+      "versionSource": "dockerfile:websockify",
+      "license": "LGPL-3.0-only",
+      "copyright": "Ed Schouten and Joel Martin",
+      "source": "https://packages.debian.org/bookworm/websockify",
+      "licenseFile": "third_party/licenses/debian/websockify.copyright"
+    },
+    {
+      "id": "debian-tini",
+      "name": "tini",
+      "versionSource": "dockerfile:tini",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Thomas Orozco",
+      "source": "https://packages.debian.org/bookworm/tini",
+      "licenseFile": "third_party/licenses/debian/tini.copyright"
+    }
+  ]
+}

@@ -236,7 +236,7 @@ audit.jsonl（追加式操作审计, >5MB 轮转; 登录/注册/改密/任务提
 | 双重锁定 | IP 级（防单点爆破）+ 用户名级（防分布式撞库），各 5 次/15 分钟 |
 | 防枚举 | 用户不存在与密码错误返回逐字节一致的 401 |
 | 强制改密 | 管理员重置 → 临时密码一次性返回 + `must_change_password=1` + 全部会话失效；服务端硬闸：除 改密/登出/资料 外一律 403 `password_change_required`；改密成功同步刷新在途会话旗标 |
-| 工作区整包 | `POST /api/workspace/package` → 白名单收集（manifest/cloud/links/report/raw/exports/sample_data/downloads，**绝不含 chrome-profile 登录态**）→ `buildZip` → `/download/<acc>/doubao_workspace_<acc>_<ts>.zip`（下载路由同样过 ACL） |
+| 工作区整包 | `POST /api/workspace/package` → 白名单收集（manifest/cloud/links/report/raw/exports/sample_data/downloads，**绝不含 chrome-profile 登录态**）→ 追加 `portable-manifest.json` → `buildZip` → `/download/<acc>/doubao_workspace_<acc>_<ts>.zip`（下载路由同样过 ACL） |
 | 审计隔离 | `auditQuery(scope)`：数据层按 username 过滤，路由层对普通用户强制注入自己的身份——隔离责任在路由，职责单一 |
 | 后台管理 | 「08 系统管理」页（仅管理员）：系统状态（版本/监听/文件清单）、系统配置（`settings.json`：并发上限/锁定阈值/注册限速/会话时长/密码策略/自助注册——`GET/POST /api/admin/settings` 保存即生效，越界自动钳制，CLI `--max-concurrent` 在启动时仍优先）、租户数据总览（`/api/admin/overview` 每账号业务数据统计）、全局任务与审计检索。**`/api/admin/*` 整组走白名单式管理员闸**（v0.2.2，见 4.5.1）|
 | 高危分档确认 | 清空/重置业务数据：键入 `DELETE`；**深度重置所有账号**：额外 `POST /api/auth/verify-password` 复核当前登录口令（服务端 scrypt 比对 + 一次性 `verifyTicket` 强校验，口令不随重置请求体传输、不进审计正文，成功/失败均留痕 `verify_password`）。前端口令行 `#resetPwRow` 仅在两条件同时满足时显示；**第二道闸在服务端，前端只是入口** |
@@ -251,6 +251,8 @@ audit.jsonl（追加式操作审计, >5MB 轮转; 登录/注册/改密/任务提
 | UTF-8 文件名 | 通用头 bit11（`0x0800`）+ `0x7075` Info-ZIP Unicode Path Extra Field 双保险 | 老解压软件忽略 bit11，中文名解成乱码 |
 | DOS 时间戳 | 年份钳制到 1980..2107（`dosDateField`） | `(year-1980)<<9` 对 1980 年前的 mtime 下溢成垃圾日期 |
 | 产出即校验 | `readZipCentralDir()` 从文件尾向前找 EOCD 签名再顺中央目录走，selftest 逐条断言条目数/中文名/bit11/0x7075/年界 | 自研写入器没有现成库可对照，错了没人知道 |
+| 便携清单 | 导出包根 `manifest.json` / 工作区包 `portable-manifest.json`：只记录路径、大小、SHA-256、会话 ID、标题、导出时间；清单自身不入 `files`，不复制分享 token、Cookie 或发布配置 | 下载包离开工作区后无法独立核对文件集合与完整性 |
+| 发布合规 | `scripts/generate_third_party.mjs` 从入库清单、Dockerfile、requirements 与浏览器运行时元数据生成 `THIRD_PARTY_NOTICES.txt` / `sbom.spdx.json`；`FILE-MANIFEST.json` 覆盖发布包全部其它条目 | AGPL 分发与网络服务场景缺少可审计的第三方声明与对应源码入口 |
 
 > 已用 Python `zipfile` 做**跨实现交叉验证**：CRC 全通过、中文名无损、bit11 与 0x7075 均被识别。
 

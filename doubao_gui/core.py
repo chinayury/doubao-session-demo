@@ -531,6 +531,7 @@ def cmd_export(ws, retries=None, fetcher=None):
                 rec["title"] = title
                 rec["safe_title"] = safe
                 rec["export_dir"] = os.path.relpath(out_dir, ws.root).replace("\\", "/")
+                rec["exported_at"] = exported_at
                 rec["files"] = {"html": os.path.relpath(html_path, ws.root).replace("\\", "/"),
                                 "md": os.path.relpath(md_path, ws.root).replace("\\", "/")}
                 # 增补轮七 B2（借鉴 restic check --read-data 语义，与 Node 端字段同名 file_hashes）:
@@ -662,6 +663,42 @@ def collect_export_entries(ws):
     return entries
 
 
+def build_portable_manifest(entries, ws, kind="export"):
+    """增补轮二十八 B1: 生成随 ZIP 分发的便携清单，只保留白名单字段。"""
+    recs = list(ws.load_manifest().values())
+    files = []
+    for name, data in entries:
+        rel = str(name).replace("\\", "/")
+        if rel.startswith("./"):
+            rel = rel[2:]
+        if not rel or rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or ".." in rel.split("/"):
+            raise ValueError(f"便携清单拒绝不安全路径: {name}")
+        rec = None
+        for candidate in recs:
+            directory = str(candidate.get("export_dir") or "").replace("\\", "/")
+            if directory.startswith("./"):
+                directory = directory[2:]
+            directory = directory.rstrip("/")
+            if not directory:
+                continue
+            short_prefix = directory[len("exports/"):] + "/" if directory.startswith("exports/") else directory + "/"
+            if rel.startswith(directory + "/") or rel.startswith(short_prefix):
+                rec = candidate
+                break
+        files.append({
+            "path": rel,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "sessionId": str(rec.get("conversation_id")) if rec and rec.get("conversation_id") is not None else None,
+            "title": str(rec.get("title")) if rec and rec.get("title") is not None else None,
+            "exportedAt": str(rec.get("exported_at")) if rec and rec.get("exported_at") is not None else None,
+        })
+    files.sort(key=lambda item: item["path"])
+    doc = {"version": 1, "kind": kind, "generatedAt": datetime.now().astimezone().isoformat(), "files": files}
+    manifest_name = "portable-manifest.json" if kind == "workspace" else "manifest.json"
+    return manifest_name, (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 # 打包文件名序号（移植 Node pkStamp）: 秒级时间戳在同一秒内两次打包
 # （verify 自动打包 + 手动打包撞秒 / 用户连点）会同名互覆 —— 追加进程内自增序号。
 _PK_SEQ = 0
@@ -697,15 +734,17 @@ def package_exports(ws):
     entries = collect_export_entries(ws)
     if not entries:
         return {"ok": False, "error": "没有可打包的导出文件（需先完成爬取/验证）"}
+    payload_count = len(entries)
+    entries.append(build_portable_manifest(entries, ws, "export"))
     os.makedirs(ws.downloadDir, exist_ok=True)
     fp = os.path.join(ws.downloadDir, f"doubao_exports_{_pk_stamp()}.zip")
     with zipfile.ZipFile(fp, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in entries:
             z.writestr(name, data)
     size = os.path.getsize(fp)
-    log.info(f"[package] 已打包 {len(entries)} 个文件 → {os.path.relpath(fp, ws.root)}（{size / 1048576:.2f} MB）")
+    log.info(f"[package] 已打包 {payload_count} 个文件 + 便携清单 → {os.path.relpath(fp, ws.root)}（{size / 1048576:.2f} MB）")
     _prune_dir(ws.downloadDir, settings.KEEP_DOWNLOADS, r"\.zip$", "downloads")  # 增补轮十二: 下载包保留策略
-    return {"ok": True, "file": os.path.basename(fp), "count": len(entries), "size": size, "path": fp}
+    return {"ok": True, "file": os.path.basename(fp), "count": len(entries), "payloadCount": payload_count, "size": size, "path": fp}
 
 
 def auto_package(ws):

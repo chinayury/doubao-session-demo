@@ -25,6 +25,7 @@
 - **Markdown 形态**：头部为引用块元信息（来源 URL / 消息数 / 导出时间 / 生成版本），正文按
   `## 序号. 👤 用户 / 🤖 豆包 AI` 分节、`---` 分隔；图片以原始 URL 引用（转存/改写发生在发布链路，不落在导出文件）。
 - 发布链路以 `manifest.json` 中 `status ∈ {exported, verified}` 且 `files.md` 存在的记录为待发布事实源。
+- 下载导出 ZIP 时，包根 `manifest.json` 是便携清单，不是上面这份工作区状态账本；工作区整包则额外使用 `portable-manifest.json`，避免覆盖状态账本。便携清单可用于核对文件集合与 SHA-256。
 
 ## 2. git 化三步
 

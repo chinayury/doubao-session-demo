@@ -128,6 +128,7 @@ try {
       const dl = await fetch(`${BASE}/download/${aliceAcc}/${pkgFile}`, { headers: { cookie: `doubao_console_sid=${aliceCookie}` } });
       const buf = Buffer.from(await dl.arrayBuffer());
       check("打包下载: HTTP 200 且字节为 zip（PK 头）且非空", dl.status === 200 && buf.length > 100 && buf[0] === 0x50 && buf[1] === 0x4b);
+      check("打包下载: ZIP 内含 portable-manifest.json", buf.includes(Buffer.from("portable-manifest.json")));
       const dlCross = await fetch(`${BASE}/download/${bobAcc}/${encodeURIComponent("x.zip")}`, { headers: { cookie: `doubao_console_sid=${aliceCookie}` } });
       check("打包下载: 跨账号下载 → 403", dlCross.status === 403);
     }

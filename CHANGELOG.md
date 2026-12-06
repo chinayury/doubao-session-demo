@@ -9,6 +9,13 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮28（2026-12-06）· 便携清单、第三方声明与队列时间分解
+
+- 导出 ZIP 新增根 `manifest.json`，工作区 ZIP 新增 `portable-manifest.json`，记录相对路径、大小、SHA-256、会话 ID、标题与导出时间；不改状态账本布局，不序列化分享 token、Cookie 或发布配置。Python 导出包同步对等。
+- 发布 ZIP 新增 `FILE-MANIFEST.json`、`THIRD_PARTY_NOTICES.txt` 与 `sbom.spdx.json`；第三方声明为直接依赖级，覆盖 12 个组件并随包分发 Debian 版权快照与 websocket-client 许可证，不冒充完整镜像 SBOM。
+- 队列页新增排队等待、执行时长与最近 60 分钟吞吐的积压清空 ETA；无样本显示“样本不足”，旧任务字段保持兼容。
+- 本机 Node 455 项、Python 310 项、发布单测 131 项及前端/HTTP/租户/GUI/下载冒烟通过；发布 ZIP 构建与 SHA-256 输出通过。
+
 ### 增补轮27（2026-12-06）· README 底部新增「许可与信息」章节
 
 - README 最底部新增「许可与信息」章节，集中列出开发者、版权、官网、许可证与 SPDX 标识，并补充 AGPL-3.0-or-later 面向网络服务（SaaS、Web、API）的源代码提供义务说明，与根目录 LICENSE 保持一致。

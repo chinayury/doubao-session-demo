@@ -280,6 +280,7 @@
 | 强制改密绕过 | 服务端硬闸（403 password_change_required），非仅前端跳转；改密免旧密码但受策略约束且同步刷新会话旗标 | smoke_tenant |
 | 审计追溯 | 登录/注册/改密/用户管理/任务提交/删除/打包/重置/口令复核全留痕（追加式 JSONL，>5MB 轮转带时分秒 + 撞名自增，B-15）；普通用户仅可见自己的记录 | smoke_tenant 审计 3 项 |
 | 凭据不出工作区 | 工作区整包为**白名单收集**，chrome-profile/（登录 Cookie）结构性排除；下载路由过 ACL | smoke_tenant 打包 3 项 |
+| 便携清单最小化 | ZIP 清单只序列化路径、大小、SHA-256、会话 ID、标题与导出时间；`sessionId` 仅取 `conversation_id`，不回退分享 token，不复制 URL、Cookie、发布配置或登录态 | selftest 便携清单字段/敏感信息断言 |
 
 ### 残留风险与建议（多租户语境）
 
