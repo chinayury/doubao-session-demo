@@ -9,6 +9,10 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮27（2026-12-06）· README 底部新增「许可与信息」章节
+
+- README 最底部新增「许可与信息」章节，集中列出开发者、版权、官网、许可证与 SPDX 标识，并补充 AGPL-3.0-or-later 面向网络服务（SaaS、Web、API）的源代码提供义务说明，与根目录 LICENSE 保持一致。
+
 ### 增补轮26（2026-12-03）· 迁移 GitHub 并更新为 AGPL-3.0-or-later
 
 - 项目唯一托管仓库迁移为 `chinayury/doubao-session-demo`，原 GitLab / Gitee 不再用于项目推送、Issue 巡检与发布；定时维护调整为每天 23:00。
