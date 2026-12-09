@@ -762,3 +762,11 @@ pruneDownloads keep=10 删最旧 2 个 / keep=0 不动 / 非 zip 不动。
 - **B3 队列时间分解**：API 只派生 `queueWaitMs` / `runMs`，不迁移历史任务文件；按账号完整任务集计算最近 60 分钟吞吐与积压清空 ETA，无样本显示“样本不足”。前端拆为入队时间、排队等待、执行时长三列。
 
 本机 Node 455 项、Python 310 项、发布单测 131 项通过；前端语法、161 个 ID、页签、服务/SSE、租户、GUI 与下载冒烟通过。发布 ZIP 构建成功，包含 106 个条目；第三方生成器与文档门禁校验通过。
+
+## 32. 增补轮29（2026-12-09）· ZIP 隔离恢复验证与构建来源
+
+- **B1 隔离恢复验证**：新增 `verify-package [--deep]`，Node 与 Python 对等支持 store/deflate、非加密、无 data descriptor ZIP；校验精确成员集合、CRC、SHA-256、大小、路径安全、重复/别名碰撞与资源上限。`--deep` 仅把已验证字节写入系统临时目录，复用 `cmdVerify` / `cmd_verify` 恢复导出或工作区，`finally` 清理。发布包仅支持 shallow。
+- **B2 损坏 profile 恢复暂缓**：自动隔离涉及真实登录态、Windows singleton 与文件锁，现有收尸顺序先于失败分类；通用维护轮不做高风险自动改名，待专用真实 Chrome 故障注入。
+- **B3 构建来源**：发布 ZIP 新增确定性 `BUILD-INFO.json`，记录工具版本、source commit/dirty、`SOURCE_DATE_EPOCH` 与固定构建命令；不引入签名框架或新依赖。
+
+本机 Node 459 项、Python 313 项、发布单测 131 项通过；前端、HTTP、租户、GUI、下载冒烟通过。发布 ZIP 包含 108 个条目，Node/Python 对发布包 shallow 验证通过。

@@ -276,9 +276,10 @@ ssh user@server "docker compose -f /opt/doubao-session-demo/docker-compose.yml e
 > 已列入 `.dockerignore` 不进镜像（`.dockerignore:31-32`）。镜像只 COPY `doubao_session_tool.mjs`、
 > `wordpress_publish.mjs` 与 `docker/entrypoint.sh`（`Dockerfile:70-75`）。
 >
-> 发布包根目录还包含 `FILE-MANIFEST.json`、`THIRD_PARTY_NOTICES.txt`、`sbom.spdx.json` 与
-> `third_party/`。它们不参与 Docker 构建，可按合规留存需求复制到服务器；解压后可用
-> `python -m json.tool sbom.spdx.json` 与 `sha256sum -c` 核对清单。
+> 发布包根目录还包含 `BUILD-INFO.json`、`FILE-MANIFEST.json`、`THIRD_PARTY_NOTICES.txt`、
+> `sbom.spdx.json` 与 `third_party/`。它们不参与 Docker 构建，可按合规留存需求复制到服务器；解压后可运行
+> `node doubao_session_tool.mjs verify-package <zip路径>` 校验发布包，或加 `--deep` 验证导出/工作区包恢复。
+> `python -m json.tool sbom.spdx.json` 可检查 SPDX JSON，`sha256sum -c` 可核对传输摘要。
 
 ### 3.5 回滚
 

@@ -252,7 +252,8 @@ audit.jsonl（追加式操作审计, >5MB 轮转; 登录/注册/改密/任务提
 | DOS 时间戳 | 年份钳制到 1980..2107（`dosDateField`） | `(year-1980)<<9` 对 1980 年前的 mtime 下溢成垃圾日期 |
 | 产出即校验 | `readZipCentralDir()` 从文件尾向前找 EOCD 签名再顺中央目录走，selftest 逐条断言条目数/中文名/bit11/0x7075/年界 | 自研写入器没有现成库可对照，错了没人知道 |
 | 便携清单 | 导出包根 `manifest.json` / 工作区包 `portable-manifest.json`：只记录路径、大小、SHA-256、会话 ID、标题、导出时间；清单自身不入 `files`，不复制分享 token、Cookie 或发布配置 | 下载包离开工作区后无法独立核对文件集合与完整性 |
-| 发布合规 | `scripts/generate_third_party.mjs` 从入库清单、Dockerfile、requirements 与浏览器运行时元数据生成 `THIRD_PARTY_NOTICES.txt` / `sbom.spdx.json`；`FILE-MANIFEST.json` 覆盖发布包全部其它条目 | AGPL 分发与网络服务场景缺少可审计的第三方声明与对应源码入口 |
+| 隔离恢复验证 | `verify-package [--deep]` 严格校验 ZIP 结构、成员集合、CRC/SHA-256、路径与资源上限；`--deep` 只把已验证字节写入系统临时目录，复用 `cmdVerify` / `cmd_verify` 恢复验证，`finally` 清理 | 哈希账本只能证明字节未变，不能证明包仍可恢复使用 |
+| 发布合规 | `scripts/generate_third_party.mjs` 从入库清单、Dockerfile、requirements 与浏览器运行时元数据生成 `THIRD_PARTY_NOTICES.txt` / `sbom.spdx.json`；`FILE-MANIFEST.json` 覆盖发布包全部其它条目，`BUILD-INFO.json` 记录 source commit/dirty、`SOURCE_DATE_EPOCH` 与固定命令 | AGPL 分发与网络服务场景缺少可审计的第三方声明与构建来源 |
 
 > 已用 Python `zipfile` 做**跨实现交叉验证**：CRC 全通过、中文名无损、bit11 与 0x7075 均被识别。
 

@@ -281,6 +281,7 @@
 | 审计追溯 | 登录/注册/改密/用户管理/任务提交/删除/打包/重置/口令复核全留痕（追加式 JSONL，>5MB 轮转带时分秒 + 撞名自增，B-15）；普通用户仅可见自己的记录 | smoke_tenant 审计 3 项 |
 | 凭据不出工作区 | 工作区整包为**白名单收集**，chrome-profile/（登录 Cookie）结构性排除；下载路由过 ACL | smoke_tenant 打包 3 项 |
 | 便携清单最小化 | ZIP 清单只序列化路径、大小、SHA-256、会话 ID、标题与导出时间；`sessionId` 仅取 `conversation_id`，不回退分享 token，不复制 URL、Cookie、发布配置或登录态 | selftest 便携清单字段/敏感信息断言 |
+| ZIP 验证防穿越 | `verify-package` 拒绝绝对路径、`..`、反斜杠、ADS、Windows 保留名、重复成员与符号链接；限制包/成员/总解压大小与压缩比，deep 仅写隔离临时目录并校验状态账本路径 | selftest  shallow/deep、损坏包、路径穿越负例 |
 
 ### 残留风险与建议（多租户语境）
 

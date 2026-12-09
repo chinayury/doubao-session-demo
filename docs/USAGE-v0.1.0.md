@@ -13,7 +13,7 @@
 
 | 形态 | 入口 | 说明 |
 |---|---|---|
-| CLI | `node doubao_session_tool.mjs <命令> [参数]` | 17 个业务命令（`KNOWN_COMMANDS`，`:11508`）+ `help` |
+| CLI | `node doubao_session_tool.mjs <命令> [参数]` | 18 个业务命令（`KNOWN_COMMANDS`）+ `help` |
 | Web 控制台 | `node doubao_session_tool.mjs serve` | 浏览器里点按钮完成全部流程（§4） |
 | Python GUI | `py -X utf8 doubao_gui/doubao_gui.py` | 与 Node 版同一工作区互通（`doubao_gui.py:1446`），六页（§5） |
 
@@ -328,6 +328,7 @@ node doubao_session_tool.mjs account remove acc-2 --purge --yes :: 连工作区�
 | `crawl` | `[--retries N]`（默认 5，钳制 1..20） | 抓 thread 页 → `raw/`；失败入队，重跑自动重试 |
 | `export` | `[--retries N]` | 解析+渲染 → `exports/<安全标题>[-<会话ID>]/`（HTML+MD） |
 | `verify` | — | 文件完整性 + 消息数与云端比对；跑完即自动打包（`:1544`） |
+| `verify-package` | `<zip路径> [--deep]` | 校验成员集合、CRC、SHA-256、大小与路径安全；`--deep` 在隔离临时目录恢复验证并写 `verification.json` |
 | `report` | — | 生成 `report.md` |
 | `delete` | `<ID\|标题>` `[--yes]` `[--live]` `[--dry-run]` `[--whitelist <串> …]`；或 `--all-verified [--yes]` | 手动删除；`--live` 走网页端；白名单/完整性安全网强制生效；按 conversation_id 合并去重 |
 | `run` | `[--auto] [--collector cdp] [--auto-delete] [--dry-run] [--only] [--force] [--retries N] [--yes]` | 流水线入口；`--auto-delete` 才进删除层 |
@@ -339,7 +340,7 @@ node doubao_session_tool.mjs account remove acc-2 --purge --yes :: 连工作区�
 | `account` | `list` \| `add --name <名> [--cdp-port N]` \| `rename <id> <名>` \| `remove <id> [--purge] [--yes]` | 多账号管理；remove/rename 缺 id 时打印用法行（`:11989-11992`，2026-11-09 收尾轮实测；撰写时点 :11633-11635） |
 | `reset` | `[--data] [--deep] [--account <id>\|--all-accounts] [--yes] [--seed]` | 清空/重置；`--data` 与 `--deep` 同时给出报错（`:12006-12008`；撰写时点 :11649-11651）；深度重置连登录 profile 一起删 |
 | `publish` | `--all` \| `--id <会话ID\|标题>` \| `--file <md路径>`，`[--dry-run]` `[--force]` `[--post-title <标题>]` `[--limit N]` | 发布到 WordPress 区块编辑器（详见 §6 与 docs/PUBLISH.md）；`--limit` 定额发布（未发布池按导出顺序前 N 篇，1..10000，2026-11-10 新增） |
-| `selftest` | — | 端到端自测（临时目录 + 全量断言；静态 `check(` 365 项 = `node scripts/docs_truth_check.mjs` 口径、2026-11-10 实跑 384 项 OK / 0 FAIL；撰写时点 339 项、2026-11-09 收尾轮 351 项） |
+| `selftest` | — | 端到端自测（临时目录 + 全量断言；2026-12-09 实跑 Node 459 项、Python 313 项 OK / 0 FAIL） |
 
 全局参数：`--workspace <目录>`（默认 `doubao_workspace`，多账号场景下它是**注册表根目录**）·
 `--account <id>`（默认 default）· `--dry-run` · `--retries N` · `--only <ID|关键词>` · `--force`。

@@ -152,7 +152,7 @@
 |---|---|
 | `release/doubao-session-tool-v0.1.0.zip`（`scripts/make_release.mjs` 产物，版本号自动取自主文件 `TOOL_VERSION=0.1.0`；收录单文件交付物、发布引擎、docker 部署件、scripts 门禁套件、doubao_gui 源码与文档，`release_include_missing` 实测为「无」） | ✅ **已落盘**（2026-11-08 20:50，实测 2,675,339 字节；`release/` 现存 `doubao-session-tool-*.zip` 共 8 个，`release_zip_count=8`——撰写时点 7 个 + 本包，2026-11-09 收尾轮复测）。⚠ **内容时点注（2026-11-09 解包复测）**：包内主文件 691,949 字节、md5 `0c42adcfc4758cfd88d2695891ee0f5e`——是落盘时点的构建快照，**早于收尾轮 src/ 同步后的最终构建**（716,890 字节 / md5 `74143ab1b8317cda79403f212abc6e2e`），不含收尾轮改动；`doubao_gui/feature_manifest.py` / `test_runner.py` 等收尾轮新增文件亦不在包内。需重新 `node scripts/make_release.mjs` 刷新发布包后，包内主文件才与最终代码一致（服务器 md5 核对基准同步更新，见上文判据②）。产出命令：`node scripts/make_release.mjs`——服务器升级流程（docs/DEPLOY-v0.1.0.md §3.4）的第 ① 步即该命令，zip 不随仓库预置分发 |
 | `doubao_gui/dist/DoubaoSessionTool.exe`（PyInstaller onefile） | ✅ 已落盘（2026-11-08 构建，12,109,516 字节），实测 `.\doubao_gui\dist\DoubaoSessionTool.exe --version` 输出 `doubao_session_tool python-gui v0.1.0` |
-| `FILE-MANIFEST.json` / `THIRD_PARTY_NOTICES.txt` / `sbom.spdx.json` / `third_party/` | ✅ 2026-12-06 起由发布脚本生成或随包收录；清单覆盖发布包其它条目，第三方声明为直接依赖级（12 组件），`docs_truth_check` 校验必需组件与 SPDX 形状 |
+| `BUILD-INFO.json` / `FILE-MANIFEST.json` / `THIRD_PARTY_NOTICES.txt` / `sbom.spdx.json` / `third_party/` | ✅ 2026-12-06 起随包收录；2026-12-09 新增 `BUILD-INFO.json`，记录 source commit/dirty、`SOURCE_DATE_EPOCH` 与固定构建命令。清单覆盖发布包其它条目，第三方声明为直接依赖级（12 组件），`docs_truth_check` 校验必需组件与 SPDX 形状 |
 
 ### 旧产物重命名说明（0.1.0 号段腾位）
 

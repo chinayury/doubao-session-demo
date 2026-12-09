@@ -20,8 +20,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 import time
 import zipfile
+import binascii
 from datetime import datetime
 
 # ---- 分包统一入口（re-export 兼容历史 `from core import X` 调用点） ----
@@ -568,13 +571,14 @@ def cmd_export(ws, retries=None, fetcher=None):
     return 0
 
 
-def cmd_verify(ws):
+def cmd_verify(ws, do_auto_package=True, check_cloud=True):
     manifest = ws.load_manifest()
-    cloud = ws.load_cloud()
+    cloud = ws.load_cloud() if check_cloud else {"sessions": []}
     targets = [r for r in manifest.values() if r.get("status") in ("exported", "verified")]
     if not targets:
         log.info("没有待验证的导出记录（需要先 export）")
-        auto_package(ws)
+        if do_auto_package:
+            auto_package(ws)
         return 0
     npass = nissue = 0
     for rec in targets:
@@ -605,17 +609,18 @@ def cmd_verify(ws):
         # 真实 cdp 模式下两者不同（mock 下重合所以旧 selftest 全绿）—— 只按 rec.id 找必然
         # 误报「云端清单中不存在该会话」把 verified 打回 exported。先按记录 ID 找，再按
         # crawl/export 解出的 conversation_id 兜底（与 Node 端同修对齐）。
-        c = cloud_find(cloud, rec["id"])
-        if c is None and rec.get("conversation_id"):
-            c = cloud_find(cloud, rec["conversation_id"])
-        if not c:
-            issues.append("云端清单中不存在该会话")
-        else:
-            rec["cloud_message_count"] = c.get("message_count")
-            c_cnt = _as_int(c.get("message_count"))
-            l_cnt = _as_int(rec.get("message_count"))
-            if c_cnt is not None and l_cnt is not None and c_cnt != l_cnt:
-                issues.append(f"消息数不一致: 本地 {rec['message_count']} vs 云端 {c['message_count']}（云端可能在导出后有新增）")
+        if check_cloud:
+            c = cloud_find(cloud, rec["id"])
+            if c is None and rec.get("conversation_id"):
+                c = cloud_find(cloud, rec["conversation_id"])
+            if not c:
+                issues.append("云端清单中不存在该会话")
+            else:
+                rec["cloud_message_count"] = c.get("message_count")
+                c_cnt = _as_int(c.get("message_count"))
+                l_cnt = _as_int(rec.get("message_count"))
+                if c_cnt is not None and l_cnt is not None and c_cnt != l_cnt:
+                    issues.append(f"消息数不一致: 本地 {rec['message_count']} vs 云端 {c['message_count']}（云端可能在导出后有新增）")
         rec["updated_at"] = now_str()
         if issues:
             rec["status"] = "exported"
@@ -629,7 +634,8 @@ def cmd_verify(ws):
             log.info(f"[{rec['id']}] 验证通过（{rec['message_count']} 条消息，文件完整）")
     ws.save_manifest(manifest)
     log.info(f"验证完成：通过 {npass}，异常 {nissue}")
-    auto_package(ws)
+    if do_auto_package:
+        auto_package(ws)
     return 0
 
 
@@ -697,6 +703,296 @@ def build_portable_manifest(entries, ws, kind="export"):
     doc = {"version": 1, "kind": kind, "generatedAt": datetime.now().astimezone().isoformat(), "files": files}
     manifest_name = "portable-manifest.json" if kind == "workspace" else "manifest.json"
     return manifest_name, (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+# ================= 增补轮二十九 B1: ZIP 隔离恢复验证 =================
+
+_VERIFY_PACKAGE_LIMITS = {
+    "max_package_bytes": 512 * 1024 * 1024,
+    "max_entries": 10000,
+    "max_entry_bytes": 256 * 1024 * 1024,
+    "max_total_bytes": 1024 * 1024 * 1024,
+    "max_compression_ratio": 1000,
+}
+
+
+def _verify_issue(issues, code, message, **extra):
+    issues.append({"code": code, "severity": "error", "message": message, **extra})
+
+
+def _archive_path_problem(value):
+    p = str(value or "")
+    if not p:
+        return "empty path"
+    if "\\" in p:
+        return "backslash path"
+    if re.search(r"[\x00-\x1f\x7f]", p):
+        return "control character"
+    if p.startswith("/") or re.match(r"^[A-Za-z]:", p) or p.startswith("//"):
+        return "absolute path"
+    if ":" in p:
+        return "ADS or drive colon"
+    parts = p.split("/")
+    if any(not x or x in (".", "..") for x in parts):
+        return "dot segment"
+    if any(re.search(r"[ .]+$", x) for x in parts):
+        return "trailing dot or space"
+    if any(re.match(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", x, re.I) for x in parts):
+        return "reserved Windows name"
+    return None
+
+
+def _archive_path_key(value):
+    import unicodedata
+    return unicodedata.normalize("NFC", str(value)).lower().rstrip(" .")
+
+
+def _verify_deep_state_paths(root, member_set):
+    with open(os.path.join(root, "manifest.json"), "r", encoding="utf-8") as f:
+        manifest = json.load(f)
+    for rec in manifest.values():
+        values = [rec.get("raw_path")] + list((rec.get("files") or {}).values())
+        for rel in (x for x in values if x):
+            rel = str(rel).replace("\\", "/")
+            abs_path = os.path.realpath(os.path.join(root, rel))
+            if _archive_path_problem(rel) or not abs_path.startswith(os.path.realpath(root) + os.sep) or rel not in member_set:
+                raise ValueError(f"DEEP_STATE_INVALID: {rel}")
+        if rec.get("export_dir"):
+            rel = str(rec["export_dir"]).replace("\\", "/")
+            abs_path = os.path.realpath(os.path.join(root, rel))
+            if _archive_path_problem(rel) or not abs_path.startswith(os.path.realpath(root) + os.sep):
+                raise ValueError(f"DEEP_STATE_INVALID: {rel}")
+    return manifest
+
+
+def verify_package(package_path, deep=False, report_path="verification.json"):
+    """校验导出/工作区/发布 ZIP；deep 仅在隔离临时目录恢复导出或工作区。"""
+    issues = []
+    report = {
+        "schemaVersion": 1,
+        "toolVersion": TOOL_VERSION,
+        "package": {"name": os.path.basename(package_path), "size": 0, "sha256": None},
+        "kind": "unknown",
+        "deep": bool(deep),
+        "ok": False,
+        "summary": {"members": 0, "verified": 0, "errors": 0, "warnings": 0},
+        "issues": issues,
+        "recovery": {"status": "not_requested", "checked": 0, "passed": 0, "failed": 0},
+    }
+    try:
+        size = os.path.getsize(package_path)
+        if size > _VERIFY_PACKAGE_LIMITS["max_package_bytes"]:
+            raise ValueError("PACKAGE_SIZE_LIMIT")
+        with open(package_path, "rb") as f:
+            package_bytes = f.read()
+        report["package"]["size"] = len(package_bytes)
+        report["package"]["sha256"] = hashlib.sha256(package_bytes).hexdigest()
+    except Exception as e:
+        code = "PACKAGE_SIZE_LIMIT" if str(e) == "PACKAGE_SIZE_LIMIT" else "PACKAGE_NOT_FOUND"
+        _verify_issue(issues, code, f"无法读取包: {e}")
+        report["summary"]["errors"] = len(issues)
+        state_write(os.path.abspath(report_path), report)
+        return report
+
+    entries = {}
+    try:
+        with zipfile.ZipFile(package_path, "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > _VERIFY_PACKAGE_LIMITS["max_entries"]:
+                _verify_issue(issues, "ZIP_ENTRY_COUNT_LIMIT", "ZIP 成员数超过上限")
+                infos = []
+            exact_names, windows_names = set(), set()
+            total = 0
+            for info in infos:
+                name = info.filename
+                if info.flag_bits & 0x0001 or info.flag_bits & 0x0008 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    _verify_issue(issues, "ZIP_UNSUPPORTED_FEATURE", "仅支持 store/deflate、非加密、无 data descriptor", path=name)
+                    continue
+                if info.file_size >= 0xffffffff or info.compress_size >= 0xffffffff:
+                    _verify_issue(issues, "ZIP_UNSUPPORTED_FEATURE", "不支持 ZIP64", path=name)
+                    continue
+                unix_type = (info.external_attr >> 16) & 0xf000
+                if unix_type and unix_type != 0x8000:
+                    _verify_issue(issues, "UNSUPPORTED_MEMBER_TYPE", "ZIP 含目录、符号链接或特殊文件", path=name)
+                    continue
+                problem = _archive_path_problem(name)
+                if problem:
+                    _verify_issue(issues, "UNSAFE_PATH", "不安全成员路径", path=name, reason=problem)
+                    continue
+                if name in exact_names:
+                    _verify_issue(issues, "DUPLICATE_MEMBER", "ZIP 成员名重复", path=name)
+                    continue
+                key = _archive_path_key(name)
+                if key in windows_names:
+                    _verify_issue(issues, "PATH_COLLISION", "Windows 路径别名冲突", path=name)
+                    continue
+                exact_names.add(name)
+                windows_names.add(key)
+                if info.file_size > _VERIFY_PACKAGE_LIMITS["max_entry_bytes"]:
+                    _verify_issue(issues, "ZIP_ENTRY_SIZE_LIMIT", "成员解压大小超过上限", path=name)
+                    continue
+                if info.compress_size and info.file_size / info.compress_size > _VERIFY_PACKAGE_LIMITS["max_compression_ratio"]:
+                    _verify_issue(issues, "ZIP_COMPRESSION_RATIO_LIMIT", "成员压缩比超过上限", path=name)
+                    continue
+                data = bytearray()
+                try:
+                    with zf.open(info, "r") as f:
+                        while True:
+                            chunk = f.read(min(1024 * 1024, _VERIFY_PACKAGE_LIMITS["max_entry_bytes"] + 1 - len(data)))
+                            if not chunk:
+                                break
+                            data.extend(chunk)
+                            if len(data) > _VERIFY_PACKAGE_LIMITS["max_entry_bytes"]:
+                                raise ValueError("ZIP_ENTRY_SIZE_LIMIT")
+                except Exception as e:
+                    code = "ZIP_CRC_MISMATCH" if "CRC" in str(e) else "ZIP_INVALID"
+                    _verify_issue(issues, code, "成员读取或 CRC 校验失败", path=name, detail=str(e))
+                    continue
+                total += len(data)
+                if total > _VERIFY_PACKAGE_LIMITS["max_total_bytes"]:
+                    _verify_issue(issues, "ZIP_TOTAL_SIZE_LIMIT", "ZIP 总解压大小超过上限")
+                    continue
+                raw = bytes(data)
+                if len(raw) != info.file_size:
+                    _verify_issue(issues, "ZIP_SIZE_MISMATCH", "成员解压大小不符", path=name, expected=info.file_size, actual=len(raw))
+                    continue
+                actual_crc = binascii.crc32(raw) & 0xffffffff
+                if actual_crc != info.CRC:
+                    _verify_issue(issues, "ZIP_CRC_MISMATCH", "成员 CRC-32 不匹配", path=name, expected=info.CRC, actual=actual_crc)
+                    continue
+                entries[name] = raw
+    except Exception as e:
+        _verify_issue(issues, "ZIP_INVALID", f"ZIP 解析失败: {e}")
+
+    report["summary"]["members"] = len(entries)
+    if entries:
+        manifest_key = kind = None
+        prefix = ""
+        if "portable-manifest.json" in entries:
+            manifest_key, kind = "portable-manifest.json", "workspace"
+        elif "manifest.json" in entries:
+            manifest_key, kind = "manifest.json", "export"
+        else:
+            for key in entries:
+                if key.endswith("/FILE-MANIFEST.json"):
+                    manifest_key, kind = key, "release"
+                    prefix = key[:-len("FILE-MANIFEST.json")]
+                    break
+        if not manifest_key:
+            _verify_issue(issues, "PACKAGE_KIND_UNSUPPORTED", "未找到支持的清单文件")
+        else:
+            try:
+                doc = json.loads(entries[manifest_key].decode("utf-8"))
+                if not isinstance(doc, dict) or doc.get("version") != 1 or doc.get("kind") != kind or not isinstance(doc.get("files"), list):
+                    raise ValueError("MANIFEST_VERSION_UNSUPPORTED")
+                expected = {manifest_key}
+                seen = set()
+                for file in doc["files"]:
+                    if not isinstance(file, dict) or not isinstance(file.get("path"), str) or not isinstance(file.get("size"), int) or file["size"] < 0 or not re.fullmatch(r"[0-9a-f]{64}", str(file.get("sha256") or "")):
+                        _verify_issue(issues, "MANIFEST_ENTRY_INVALID", "清单文件项字段无效", path=manifest_key)
+                        continue
+                    rel = file["path"]
+                    problem = _archive_path_problem(rel)
+                    if problem:
+                        _verify_issue(issues, "UNSAFE_PATH", "清单含不安全路径", path=rel, reason=problem)
+                        continue
+                    if rel == os.path.basename(manifest_key):
+                        _verify_issue(issues, "MANIFEST_SELF_REFERENCE", "清单引用自身", path=rel)
+                        continue
+                    if rel in seen:
+                        _verify_issue(issues, "MANIFEST_DUPLICATE_PATH", "清单路径重复", path=rel)
+                        continue
+                    seen.add(rel)
+                    actual_key = prefix + rel
+                    expected.add(actual_key)
+                    raw = entries.get(actual_key)
+                    if raw is None:
+                        _verify_issue(issues, "MEMBER_MISSING", "清单成员在 ZIP 中缺失", path=rel)
+                        continue
+                    if len(raw) != file["size"]:
+                        _verify_issue(issues, "FILE_SIZE_MISMATCH", "文件大小与清单不符", path=rel, expected=file["size"], actual=len(raw))
+                    actual_sha = hashlib.sha256(raw).hexdigest()
+                    if actual_sha != file["sha256"]:
+                        _verify_issue(issues, "FILE_SHA256_MISMATCH", "文件 SHA-256 与清单不符", path=rel, expected=file["sha256"], actual=actual_sha)
+                for key in entries:
+                    if key not in expected:
+                        _verify_issue(issues, "MEMBER_EXTRA", "ZIP 含清单之外成员", path=key)
+                report["kind"] = kind
+                report["summary"]["verified"] = len(doc["files"])
+                if deep and not any(x["severity"] == "error" for x in issues):
+                    if kind == "release":
+                        report["recovery"] = {"status": "skipped", "checked": 0, "passed": 0, "failed": 0, "reason": "发布包不支持会话恢复验证"}
+                        issues.append({"code": "DEEP_UNSUPPORTED_KIND", "severity": "warning", "message": "发布包仅支持 shallow 验证"})
+                    else:
+                        temp_root = tempfile.mkdtemp(prefix="doubao_verify_")
+                        try:
+                            ws = Workspace(temp_root)
+                            ws.ensure_dirs()
+                            member_set = set(entries)
+                            if kind == "workspace":
+                                for name, raw in entries.items():
+                                    out = os.path.join(temp_root, name)
+                                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                                    with open(out, "wb") as f:
+                                        f.write(raw)
+                                _verify_deep_state_paths(temp_root, member_set)
+                            else:
+                                groups = {}
+                                for file in doc["files"]:
+                                    cut = file["path"].find("/")
+                                    if cut <= 0:
+                                        raise ValueError("DEEP_STATE_INVALID: export path")
+                                    groups.setdefault(file["path"][:cut], []).append(file)
+                                if not groups:
+                                    raise ValueError("DEEP_NO_EXPORTS")
+                                state = {}
+                                for index, (directory, files) in enumerate(groups.items(), 1):
+                                    rec = {
+                                        "id": f"portable-{index}",
+                                        "status": "exported",
+                                        "title": next((x.get("title") for x in files if x.get("title")), directory),
+                                        "conversation_id": next((x.get("sessionId") for x in files if x.get("sessionId")), None),
+                                        "exported_at": next((x.get("exportedAt") for x in files if x.get("exportedAt")), None),
+                                        "export_dir": f"exports/{directory}",
+                                        "files": {},
+                                        "file_hashes": {},
+                                        "message_count": None,
+                                    }
+                                    for file in files:
+                                        raw = entries[file["path"]]
+                                        out = os.path.join(temp_root, "exports", file["path"])
+                                        os.makedirs(os.path.dirname(out), exist_ok=True)
+                                        with open(out, "wb") as f:
+                                            f.write(raw)
+                                        ext = os.path.splitext(file["path"])[1].lstrip(".")
+                                        if ext in ("html", "md"):
+                                            rec["files"][ext] = f"exports/{file['path']}"
+                                            rec["file_hashes"][ext] = file["sha256"]
+                                    state[rec["id"]] = rec
+                                ws.save_manifest(state)
+                            cmd_verify(ws, do_auto_package=False, check_cloud=(kind == "workspace"))
+                            recovered = ws.load_manifest()
+                            passed = sum(1 for r in recovered.values() if r.get("status") == "verified" and not r.get("verify_note"))
+                            failed = len(recovered) - passed
+                            report["recovery"] = {"status": "failed" if failed else "passed", "checked": len(recovered), "passed": passed, "failed": failed}
+                            if not recovered:
+                                _verify_issue(issues, "DEEP_NO_EXPORTS", "恢复后没有可验证记录")
+                            if failed:
+                                _verify_issue(issues, "DEEP_RECOVERY_FAILED", "恢复验证存在失败记录", failed=failed)
+                        except Exception as e:
+                            report["recovery"] = {"status": "failed", "checked": 0, "passed": 0, "failed": 0}
+                            _verify_issue(issues, "DEEP_RECOVERY_FAILED", str(e))
+                        finally:
+                            shutil.rmtree(temp_root, ignore_errors=True)
+            except Exception as e:
+                _verify_issue(issues, "MANIFEST_INVALID", str(e), path=manifest_key)
+
+    report["summary"]["errors"] = sum(1 for x in issues if x["severity"] == "error")
+    report["summary"]["warnings"] = sum(1 for x in issues if x["severity"] == "warning")
+    report["ok"] = report["summary"]["errors"] == 0
+    state_write(os.path.abspath(report_path), report)
+    log.info(f"[verify-package] {'PASS' if report['ok'] else 'FAIL'} · {report['kind']} · {report['summary']['members']} 成员 · {report['summary']['errors']} 错误 · verification.json")
+    return report
 
 
 # 打包文件名序号（移植 Node pkStamp）: 秒级时间戳在同一秒内两次打包

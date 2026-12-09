@@ -1395,6 +1395,13 @@ def cmd_crawl_export(ws):
 
 def main():
     argv = sys.argv[1:]
+    if argv and argv[0] == "verify-package":
+        if len(argv) not in (2, 3) or (len(argv) == 3 and argv[2] != "--deep"):
+            print("用法: doubao_gui.py verify-package <zip路径> [--deep]")
+            return 2
+        from core import verify_package
+        report = verify_package(argv[1], deep=(len(argv) == 3))
+        return 0 if report.get("ok") else 1
     # 无 GUI 子命令（打包冒烟/脚本化验收用）: exe --version / exe --selftest
     if "--version" in argv or "-v" in argv:
         print(f"{TOOL_NAME} python-gui v{TOOL_VERSION}")

@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { buildThirdPartyArtifacts } from "./generate_third_party.mjs";
@@ -20,6 +21,16 @@ const ROOT = path.join(HERE, "..");
 const VERSION = (fs.readFileSync(path.join(ROOT, "doubao_session_tool.mjs"), "utf8").match(/const TOOL_VERSION = "([^"]+)"/) || [])[1];
 if (!VERSION) { console.error("VERSION_NOT_FOUND"); process.exit(1); }
 const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
+function gitSourceInfo(root) {
+  const run = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    const commit = run(["rev-parse", "HEAD"]);
+    const dirty = run(["status", "--porcelain"]).length > 0;
+    return { commit, dirty };
+  } catch {
+    return { commit: null, dirty: null };
+  }
+}
 
 // ZIP 的 DOS 时间只精确到偶数秒，年份限于 1980..2107。
 function dosTimestamp(year, month, day, hour, minute, second) {
@@ -127,6 +138,15 @@ entries.push(
   { rel: "THIRD_PARTY_NOTICES.txt", data: Buffer.from(thirdParty.notices, "utf8"), mtime: new Date(0) },
   { rel: "sbom.spdx.json", data: Buffer.from(thirdParty.spdx, "utf8"), mtime: new Date(0) },
 );
+const buildEpoch = /^\d+$/.test(String(process.env.SOURCE_DATE_EPOCH || "")) ? Number(process.env.SOURCE_DATE_EPOCH) : 0;
+const buildInfo = {
+  version: 1,
+  tool: { name: "doubao-session-tool", version: VERSION },
+  generatedAt: new Date(buildEpoch * 1000).toISOString(),
+  source: gitSourceInfo(ROOT),
+  build: { command: "node scripts/make_release.mjs", sourceDateEpoch: buildEpoch },
+};
+entries.push({ rel: "BUILD-INFO.json", data: Buffer.from(JSON.stringify(buildInfo, null, 2) + "\n", "utf8"), mtime: new Date(0) });
 const releaseManifest = {
   version: 1,
   kind: "release",

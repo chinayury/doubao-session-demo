@@ -1541,11 +1541,11 @@ function removeAccount(root, reg, id, { purge = false } = {}) {
  * 「两侧都拿到消息数才比对」条件恒不成立，红线在真实模式从不触发，删除前需人工核对消息数。
  * 选项①（真机验证 message_count_per_conv 置 1 能否拿到计数）排期到有豆包登录环境时再做。 */
 
-export function cmdVerify(ws) {
+export function cmdVerify(ws, { autoPackage: doAutoPackage = true, checkCloud = true } = {}) {
   const manifest = ws.loadManifest();
-  const cloud = ws.loadCloud();
+  const cloud = checkCloud ? ws.loadCloud() : { sessions: [] };
   const targets = Object.values(manifest).filter((r) => r.status === "exported" || r.status === "verified");
-  if (!targets.length) { log.info("没有待验证的导出记录（需要先 export）"); autoPackage(ws); return 0; }
+  if (!targets.length) { log.info("没有待验证的导出记录（需要先 export）"); if (doAutoPackage) autoPackage(ws); return 0; }
   let npass = 0, nissue = 0;
   for (const rec of targets) {
     const issues = [];
@@ -1564,15 +1564,17 @@ export function cmdVerify(ws) {
     // 云端清单按真实会话 ID 落库。token 记录在 crawl/export 阶段已从原文解出 conversation_id，
     // 这里按「本记录 ID → conversation_id」两路查找，否则真实链路上 verify 永远报
     // 「云端清单中不存在该会话」、记录滞留 exported 进不了可删除状态。
-    const c = cloudFind(cloud, rec.id) || (rec.conversation_id && cloudFind(cloud, rec.conversation_id)) || null;
-    if (!c) {
-      issues.push("云端清单中不存在该会话");
-    } else {
-      rec.cloud_message_count = c.message_count ?? null;
-      // 两侧都拿到消息数才比对: Number(null)===0，本地没取到计数时会误报"不一致"
-      // （v1.0.0 修复，与 Python 端 cmd_verify 的判据对齐）
-      if (c.message_count != null && rec.message_count != null && Number(c.message_count) !== Number(rec.message_count)) {
-        issues.push(`消息数不一致: 本地 ${rec.message_count} vs 云端 ${c.message_count}（云端可能在导出后有新增）`);
+    if (checkCloud) {
+      const c = cloudFind(cloud, rec.id) || (rec.conversation_id && cloudFind(cloud, rec.conversation_id)) || null;
+      if (!c) {
+        issues.push("云端清单中不存在该会话");
+      } else {
+        rec.cloud_message_count = c.message_count ?? null;
+        // 两侧都拿到消息数才比对: Number(null)===0，本地没取到计数时会误报"不一致"
+        // （v1.0.0 修复，与 Python 端 cmd_verify 的判据对齐）
+        if (c.message_count != null && rec.message_count != null && Number(c.message_count) !== Number(rec.message_count)) {
+          issues.push(`消息数不一致: 本地 ${rec.message_count} vs 云端 ${c.message_count}（云端可能在导出后有新增）`);
+        }
       }
     }
     rec.updated_at = nowStr();
@@ -1590,7 +1592,7 @@ export function cmdVerify(ws) {
   }
   ws.saveManifest(manifest);
   log.info(`验证完成：通过 ${npass}，异常 ${nissue}`);
-  autoPackage(ws); // 步骤 4 完成即把真实导出数据打成 zip，供控制台直接下载
+  if (doAutoPackage) autoPackage(ws); // 步骤 4 完成即把真实导出数据打成 zip，供控制台直接下载
   return 0;
 }
 
@@ -1861,6 +1863,327 @@ function portableManifestEntry(entries, ws, kind) {
   const doc = { version: 1, kind, generatedAt: new Date().toISOString(), files };
   const name = kind === "workspace" ? "portable-manifest.json" : "manifest.json";
   return { name, data: Buffer.from(JSON.stringify(doc, null, 2) + "\n", "utf8"), mtime: new Date() };
+}
+
+/* ================= 增补轮二十九 B1: ZIP 隔离恢复验证 ================= */
+
+const VERIFY_PACKAGE_LIMITS = Object.freeze({
+  maxPackageBytes: 512 * 1024 * 1024,
+  maxEntries: 10000,
+  maxEntryBytes: 256 * 1024 * 1024,
+  maxTotalBytes: 1024 * 1024 * 1024,
+  maxCompressionRatio: 1000,
+});
+
+function verifyIssue(issues, code, message, extra = {}) {
+  issues.push({ code, severity: "error", message, ...extra });
+}
+
+function archivePathProblem(value) {
+  const p = String(value || "");
+  if (!p) return "empty path";
+  if (p.includes("\\")) return "backslash path";
+  if (/[\x00-\x1f\x7f]/.test(p)) return "control character";
+  if (p.startsWith("/") || /^[A-Za-z]:/.test(p) || p.startsWith("//")) return "absolute path";
+  if (p.includes(":")) return "ADS or drive colon";
+  const parts = p.split("/");
+  if (parts.some((x) => !x || x === "." || x === "..")) return "dot segment";
+  if (parts.some((x) => /[ .]+$/.test(x))) return "trailing dot or space";
+  if (parts.some((x) => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(x))) return "reserved Windows name";
+  return null;
+}
+
+function archivePathKey(value) {
+  return String(value).normalize("NFC").toLowerCase().replace(/[ .]+$/g, "");
+}
+
+/** 严格解析本工具支持的 store/deflate、单盘、非加密、无 data descriptor ZIP。 */
+function readZipForVerify(buf, issues) {
+  if (buf.length > VERIFY_PACKAGE_LIMITS.maxPackageBytes) {
+    verifyIssue(issues, "PACKAGE_SIZE_LIMIT", "ZIP 超过包大小上限", { limit: VERIFY_PACKAGE_LIMITS.maxPackageBytes });
+    return null;
+  }
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
+    if (buf.readUInt32LE(i) !== 0x06054b50) continue;
+    const commentLen = buf.readUInt16LE(i + 20);
+    if (i + 22 + commentLen === buf.length) { eocd = i; break; }
+  }
+  if (eocd < 0) { verifyIssue(issues, "ZIP_INVALID", "未找到有效 EOCD"); return null; }
+  const disk = buf.readUInt16LE(eocd + 4);
+  const cdDisk = buf.readUInt16LE(eocd + 6);
+  const entriesDisk = buf.readUInt16LE(eocd + 8);
+  const entriesTotal = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (disk || cdDisk || entriesDisk !== entriesTotal || entriesTotal === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    verifyIssue(issues, "ZIP_UNSUPPORTED_FEATURE", "不支持多盘或 ZIP64");
+    return null;
+  }
+  if (entriesTotal > VERIFY_PACKAGE_LIMITS.maxEntries) {
+    verifyIssue(issues, "ZIP_ENTRY_COUNT_LIMIT", "ZIP 成员数超过上限", { limit: VERIFY_PACKAGE_LIMITS.maxEntries });
+    return null;
+  }
+  if (cdOffset + cdSize > eocd) { verifyIssue(issues, "ZIP_LAYOUT_INVALID", "中央目录越界"); return null; }
+  const entries = [];
+  const exactNames = new Set();
+  const windowsNames = new Set();
+  let p = cdOffset;
+  for (let n = 0; n < entriesTotal; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) {
+      verifyIssue(issues, "ZIP_LAYOUT_INVALID", "中央目录条目无效"); return null;
+    }
+    const flags = buf.readUInt16LE(p + 8);
+    const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
+    const compSize = buf.readUInt32LE(p + 20);
+    const uncompSize = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const diskStart = buf.readUInt16LE(p + 34);
+    const externalAttr = buf.readUInt32LE(p + 38);
+    const localOffset = buf.readUInt32LE(p + 42);
+    const nameStart = p + 46;
+    const extraStart = nameStart + nameLen;
+    const next = extraStart + extraLen + commentLen;
+    if (next > buf.length || diskStart !== 0) { verifyIssue(issues, "ZIP_LAYOUT_INVALID", "中央目录条目越界"); return null; }
+    if ((flags & 0x0001) || (flags & 0x0008) || (method !== 0 && method !== 8) || compSize === 0xffffffff || uncompSize === 0xffffffff) {
+      verifyIssue(issues, "ZIP_UNSUPPORTED_FEATURE", "仅支持 store/deflate、非加密、无 data descriptor"); return null;
+    }
+    const unixType = (externalAttr >>> 16) & 0xf000;
+    if (unixType && unixType !== 0x8000) { verifyIssue(issues, "UNSUPPORTED_MEMBER_TYPE", "ZIP 含目录、符号链接或特殊文件"); return null; }
+    const rawName = buf.subarray(nameStart, extraStart);
+    let name = rawName.toString("utf8");
+    try {
+      const uni = zipUnicodePathFromExtra(buf.subarray(extraStart, extraStart + extraLen));
+      if (uni && uni.name) name = uni.name;
+    } catch { /* 中央目录名仍可按 UTF-8 读取 */ }
+    const pathProblem = archivePathProblem(name);
+    if (pathProblem) { verifyIssue(issues, "UNSAFE_PATH", `不安全成员路径: ${name}`, { path: name, reason: pathProblem }); return null; }
+    if (exactNames.has(name)) { verifyIssue(issues, "DUPLICATE_MEMBER", "ZIP 成员名重复", { path: name }); return null; }
+    const windowsKey = archivePathKey(name);
+    if (windowsNames.has(windowsKey)) { verifyIssue(issues, "PATH_COLLISION", "Windows 路径别名冲突", { path: name }); return null; }
+    exactNames.add(name); windowsNames.add(windowsKey);
+    if (uncompSize > VERIFY_PACKAGE_LIMITS.maxEntryBytes) { verifyIssue(issues, "ZIP_ENTRY_SIZE_LIMIT", "成员解压大小超过上限", { path: name, limit: VERIFY_PACKAGE_LIMITS.maxEntryBytes }); return null; }
+    if (compSize > 0 && uncompSize / compSize > VERIFY_PACKAGE_LIMITS.maxCompressionRatio) { verifyIssue(issues, "ZIP_COMPRESSION_RATIO_LIMIT", "成员压缩比超过上限", { path: name }); return null; }
+    entries.push({ name, rawName, flags, method, crc, compSize, uncompSize, localOffset });
+    p = next;
+  }
+  if (p !== cdOffset + cdSize) { verifyIssue(issues, "ZIP_LAYOUT_INVALID", "中央目录长度不符"); return null; }
+  let total = 0;
+  for (const entry of entries) {
+    const o = entry.localOffset;
+    if (o + 30 > buf.length || buf.readUInt32LE(o) !== 0x04034b50) { verifyIssue(issues, "ZIP_LAYOUT_INVALID", "local header 无效", { path: entry.name }); return null; }
+    const lFlags = buf.readUInt16LE(o + 6);
+    const lMethod = buf.readUInt16LE(o + 8);
+    const lCrc = buf.readUInt32LE(o + 14);
+    const lComp = buf.readUInt32LE(o + 18);
+    const lUncomp = buf.readUInt32LE(o + 22);
+    const lNameLen = buf.readUInt16LE(o + 26);
+    const lExtraLen = buf.readUInt16LE(o + 28);
+    const dataStart = o + 30 + lNameLen + lExtraLen;
+    if (dataStart + entry.compSize > buf.length || lFlags !== entry.flags || lMethod !== entry.method || lCrc !== entry.crc || lComp !== entry.compSize || lUncomp !== entry.uncompSize) {
+      verifyIssue(issues, "ZIP_LAYOUT_INVALID", "local header 与中央目录不一致", { path: entry.name }); return null;
+    }
+    const stored = buf.subarray(dataStart, dataStart + entry.compSize);
+    let data;
+    try {
+      data = entry.method === 0 ? Buffer.from(stored) : zlib.inflateRawSync(stored, { maxOutputLength: VERIFY_PACKAGE_LIMITS.maxEntryBytes + 1 });
+    } catch (e) {
+      verifyIssue(issues, "ZIP_INVALID", "成员解压失败", { path: entry.name, detail: e.message }); return null;
+    }
+    if (data.length > VERIFY_PACKAGE_LIMITS.maxEntryBytes) { verifyIssue(issues, "ZIP_ENTRY_SIZE_LIMIT", "成员实际解压大小超过上限", { path: entry.name }); return null; }
+    total += data.length;
+    if (total > VERIFY_PACKAGE_LIMITS.maxTotalBytes) { verifyIssue(issues, "ZIP_TOTAL_SIZE_LIMIT", "ZIP 总解压大小超过上限"); return null; }
+    if (data.length !== entry.uncompSize) { verifyIssue(issues, "ZIP_SIZE_MISMATCH", "成员解压大小与中央目录不符", { path: entry.name, expected: entry.uncompSize, actual: data.length }); return null; }
+    const actualCrc = crc32(data);
+    if (actualCrc !== entry.crc) { verifyIssue(issues, "ZIP_CRC_MISMATCH", "成员 CRC-32 不匹配", { path: entry.name, expected: entry.crc, actual: actualCrc }); return null; }
+    entry.data = data;
+  }
+  return entries;
+}
+
+function verifyPackageManifest(entries, issues) {
+  const map = new Map(entries.map((e) => [e.name, e]));
+  let manifestKey = null;
+  let kind = null;
+  let prefix = "";
+  if (map.has("portable-manifest.json")) { manifestKey = "portable-manifest.json"; kind = "workspace"; }
+  else if (map.has("manifest.json")) { manifestKey = "manifest.json"; kind = "export"; }
+  else {
+    for (const key of map.keys()) {
+      if (key.endsWith("/FILE-MANIFEST.json")) {
+        manifestKey = key; kind = "release"; prefix = key.slice(0, -"FILE-MANIFEST.json".length); break;
+      }
+    }
+  }
+  if (!manifestKey) { verifyIssue(issues, "PACKAGE_KIND_UNSUPPORTED", "未找到 manifest.json / portable-manifest.json / FILE-MANIFEST.json"); return null; }
+  let doc;
+  try { doc = JSON.parse(map.get(manifestKey).data.toString("utf8")); }
+  catch (e) { verifyIssue(issues, "MANIFEST_INVALID", "清单 JSON 无效", { path: manifestKey, detail: e.message }); return null; }
+  if (!doc || doc.version !== 1 || doc.kind !== kind || !Array.isArray(doc.files)) {
+    verifyIssue(issues, "MANIFEST_VERSION_UNSUPPORTED", "清单版本或类型不受支持", { path: manifestKey }); return null;
+  }
+  const expected = new Set([manifestKey]);
+  const seen = new Set();
+  for (const file of doc.files) {
+    if (!file || typeof file.path !== "string" || !Number.isSafeInteger(file.size) || file.size < 0 || !/^[0-9a-f]{64}$/.test(String(file.sha256 || ""))) {
+      verifyIssue(issues, "MANIFEST_ENTRY_INVALID", "清单文件项字段无效", { path: manifestKey }); continue;
+    }
+    const problem = archivePathProblem(file.path);
+    if (problem) { verifyIssue(issues, "UNSAFE_PATH", "清单含不安全路径", { path: file.path, reason: problem }); continue; }
+    if (file.path === path.posix.basename(manifestKey)) { verifyIssue(issues, "MANIFEST_SELF_REFERENCE", "清单引用自身", { path: file.path }); continue; }
+    if (seen.has(file.path)) { verifyIssue(issues, "MANIFEST_DUPLICATE_PATH", "清单路径重复", { path: file.path }); continue; }
+    seen.add(file.path);
+    const actualKey = prefix + file.path;
+    expected.add(actualKey);
+    const entry = map.get(actualKey);
+    if (!entry) { verifyIssue(issues, "MEMBER_MISSING", "清单成员在 ZIP 中缺失", { path: file.path }); continue; }
+    if (entry.data.length !== file.size) verifyIssue(issues, "FILE_SIZE_MISMATCH", "文件大小与清单不符", { path: file.path, expected: file.size, actual: entry.data.length });
+    const actualSha = crypto.createHash("sha256").update(entry.data).digest("hex");
+    if (actualSha !== file.sha256) verifyIssue(issues, "FILE_SHA256_MISMATCH", "文件 SHA-256 与清单不符", { path: file.path, expected: file.sha256, actual: actualSha });
+  }
+  for (const key of map.keys()) if (!expected.has(key)) verifyIssue(issues, "MEMBER_EXTRA", "ZIP 含清单之外成员", { path: key });
+  return { kind, manifestKey, prefix, doc };
+}
+
+function verifyDeepStatePaths(root, memberSet) {
+  const manifestPath = path.join(root, "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  for (const rec of Object.values(manifest)) {
+    for (const rel of [rec.raw_path, ...Object.values(rec.files || {})].filter(Boolean)) {
+      const problem = archivePathProblem(String(rel).replace(/\\/g, "/"));
+      const abs = path.resolve(root, rel);
+      if (problem || !abs.startsWith(root + path.sep) || !memberSet.has(String(rel).replace(/\\/g, "/"))) {
+        throw new Error(`DEEP_STATE_INVALID: ${rel}`);
+      }
+    }
+    if (rec.export_dir) {
+      const problem = archivePathProblem(String(rec.export_dir).replace(/\\/g, "/"));
+      const abs = path.resolve(root, rec.export_dir);
+      if (problem || !abs.startsWith(root + path.sep)) throw new Error(`DEEP_STATE_INVALID: ${rec.export_dir}`);
+    }
+  }
+  return manifest;
+}
+
+function deepVerifyPackage(entries, info, report) {
+  if (info.kind === "release") {
+    report.recovery = { status: "skipped", checked: 0, passed: 0, failed: 0, reason: "发布包不支持会话恢复验证" };
+    report.issues.push({ code: "DEEP_UNSUPPORTED_KIND", severity: "warning", message: "发布包仅支持 shallow 验证" });
+    return;
+  }
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "doubao_verify_"));
+  try {
+    const ws = new Workspace(tempRoot);
+    ws.ensureDirs();
+    const memberSet = new Set(entries.map((e) => e.name));
+    if (info.kind === "workspace") {
+      for (const entry of entries) {
+        const out = path.join(tempRoot, entry.name);
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, entry.data);
+      }
+      verifyDeepStatePaths(tempRoot, memberSet);
+    } else {
+      const groups = new Map();
+      for (const file of info.doc.files) {
+        const cut = file.path.indexOf("/");
+        if (cut <= 0) throw new Error("DEEP_STATE_INVALID: export path");
+        const dir = file.path.slice(0, cut);
+        if (!groups.has(dir)) groups.set(dir, []);
+        groups.get(dir).push(file);
+      }
+      if (!groups.size) throw new Error("DEEP_NO_EXPORTS");
+      const state = {};
+      let index = 0;
+      for (const [dir, files] of groups) {
+        index++;
+        const rec = {
+          id: `portable-${index}`,
+          status: "exported",
+          title: (files.find((f) => f.title) || {}).title || dir,
+          conversation_id: (files.find((f) => f.sessionId) || {}).sessionId || null,
+          exported_at: (files.find((f) => f.exportedAt) || {}).exportedAt || null,
+          export_dir: `exports/${dir}`,
+          files: {},
+          file_hashes: {},
+          message_count: null,
+        };
+        for (const file of files) {
+          const entry = entries.find((e) => e.name === file.path);
+          const out = path.join(tempRoot, "exports", file.path);
+          fs.mkdirSync(path.dirname(out), { recursive: true });
+          fs.writeFileSync(out, entry.data);
+          const ext = path.extname(file.path).slice(1);
+          if (ext === "html" || ext === "md") {
+            rec.files[ext] = `exports/${file.path}`;
+            rec.file_hashes[ext] = file.sha256;
+          }
+        }
+        state[rec.id] = rec;
+      }
+      ws.saveManifest(state);
+    }
+    cmdVerify(ws, { autoPackage: false, checkCloud: info.kind === "workspace" });
+    const recovered = ws.loadManifest();
+    const records = Object.values(recovered);
+    const passed = records.filter((r) => r.status === "verified" && !r.verify_note).length;
+    const failed = records.length - passed;
+    report.recovery = { status: failed ? "failed" : "passed", checked: records.length, passed, failed };
+    if (!records.length) verifyIssue(report.issues, "DEEP_NO_EXPORTS", "恢复后没有可验证记录");
+    if (failed) verifyIssue(report.issues, "DEEP_RECOVERY_FAILED", "恢复验证存在失败记录", { failed });
+  } catch (e) {
+    report.recovery = { status: "failed", checked: 0, passed: 0, failed: 0 };
+    verifyIssue(report.issues, "DEEP_RECOVERY_FAILED", String(e && e.message || e));
+  } finally {
+    try { rmrfRetry(tempRoot); } catch (e) { report.issues.push({ code: "DEEP_CLEANUP_FAILED", severity: "warning", message: String(e.message || e) }); }
+  }
+}
+
+export function cmdVerifyPackage(packagePath, { deep = false, reportPath = "verification.json" } = {}) {
+  const issues = [];
+  const report = {
+    schemaVersion: 1,
+    toolVersion: TOOL_VERSION,
+    package: { name: path.basename(packagePath), size: 0, sha256: null },
+    kind: "unknown",
+    deep: !!deep,
+    ok: false,
+    summary: { members: 0, verified: 0, errors: 0, warnings: 0 },
+    issues,
+    recovery: { status: "not_requested", checked: 0, passed: 0, failed: 0 },
+  };
+  let buf;
+  try {
+    const st = fs.statSync(packagePath);
+    if (!st.isFile() || st.size > VERIFY_PACKAGE_LIMITS.maxPackageBytes) throw new Error(st.size > VERIFY_PACKAGE_LIMITS.maxPackageBytes ? "PACKAGE_SIZE_LIMIT" : "PACKAGE_NOT_FILE");
+    buf = fs.readFileSync(packagePath);
+    report.package.size = buf.length;
+    report.package.sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+  } catch (e) {
+    verifyIssue(issues, e.message === "PACKAGE_SIZE_LIMIT" ? "PACKAGE_SIZE_LIMIT" : "PACKAGE_NOT_FOUND", `无法读取包: ${e.message}`);
+    report.summary.errors = issues.length;
+    atomicWriteJson(path.resolve(reportPath), report);
+    return report;
+  }
+  const entries = readZipForVerify(buf, issues);
+  if (entries) {
+    report.summary.members = entries.length;
+    const info = verifyPackageManifest(entries, issues);
+    if (info) {
+      report.kind = info.kind;
+      report.summary.verified = info.doc.files.length;
+      if (deep && !issues.some((x) => x.severity === "error")) deepVerifyPackage(entries, info, report);
+    }
+  }
+  report.summary.errors = issues.filter((x) => x.severity === "error").length;
+  report.summary.warnings = issues.filter((x) => x.severity === "warning").length;
+  report.ok = report.summary.errors === 0;
+  atomicWriteJson(path.resolve(reportPath), report);
+  log.info(`[verify-package] ${report.ok ? "PASS" : "FAIL"} · ${report.kind} · ${report.summary.members} 成员 · ${report.summary.errors} 错误 · verification.json`);
+  return report;
 }
 
 /** 下载包保留策略（增补轮四 N2，借鉴 restic forget --keep-last）: 按 mtime 新→旧保留 keep 个 zip、超出删除。
@@ -5822,12 +6145,18 @@ export async function cmdSelftest() {
 
       const bobWs = accountWorkspace(tmpT, accountById(serveState.registry, "acc-2"));
       bobWs.ensureDirs();
-      fs.writeFileSync(path.join(bobWs.root, "manifest.json"), "{}");
+      const bobExportBody = "# 导出内容";
+      const bobExportSha = crypto.createHash("sha256").update(bobExportBody).digest("hex");
+      fs.writeFileSync(path.join(bobWs.root, "manifest.json"), JSON.stringify({
+        "session-1": { id: "session-1", status: "exported", title: "会话甲", conversation_id: "cid-1", message_count: 1,
+          export_dir: "exports/会话甲", files: { md: "exports/会话甲/会话甲.md" }, file_hashes: { md: bobExportSha } },
+      }));
+      fs.writeFileSync(path.join(bobWs.root, "cloud_sessions.json"), JSON.stringify({ sessions: [{ id: "cid-1", message_count: 1 }] }));
       fs.writeFileSync(path.join(bobWs.root, "links.txt"), "# t\n");
       fs.mkdirSync(path.join(bobWs.root, "raw"), { recursive: true });
       fs.writeFileSync(path.join(bobWs.root, "raw", "a.html"), "<html></html>");
       fs.mkdirSync(path.join(bobWs.root, "exports", "会话甲"), { recursive: true });
-      fs.writeFileSync(path.join(bobWs.root, "exports", "会话甲", "会话甲.md"), "# 导出内容");
+      fs.writeFileSync(path.join(bobWs.root, "exports", "会话甲", "会话甲.md"), bobExportBody);
       const pkg = await packageWorkspace(bobWs, "acc-2"); // 打包已异步化（serve-F8/A8）
       check("工作区打包: 生成 doubao_workspace_*.zip（含清单/原始页/导出，不含登录态）",
         pkg.ok && /^doubao_workspace_acc-2_\d{8}_\d{6}_\d{3}\.zip$/.test(pkg.file)
@@ -5864,6 +6193,30 @@ export async function cmdSelftest() {
       check("便携清单: 不含分享 token/URL/自引用",
         !pmEntry.data.toString("utf8").includes("shareToken") && !pmEntry.data.toString("utf8").includes("example.test")
         && !pmDoc.files.some((f) => f.path === pmEntry.name));
+
+      const verifyWsReport = path.join(tmpT, "verify-workspace.json");
+      const verifyWs = cmdVerifyPackage(path.join(bobWs.downloadDir, pkg.file), { deep: true, reportPath: verifyWsReport });
+      check("verify-package: 工作区包 shallow+deep 恢复通过", verifyWs.ok && verifyWs.kind === "workspace" && verifyWs.recovery.status === "passed", JSON.stringify(verifyWs));
+      const expWs = new Workspace(path.join(tmpT, "verify-export"));
+      expWs.ensureDirs();
+      fs.mkdirSync(path.join(expWs.exportDir, "会话乙"), { recursive: true });
+      fs.writeFileSync(path.join(expWs.exportDir, "会话乙", "会话乙.md"), "# 导出乙");
+      const expSha = crypto.createHash("sha256").update("# 导出乙").digest("hex");
+      expWs.saveManifest({ "session-2": { id: "session-2", status: "exported", title: "会话乙", conversation_id: "cid-2", message_count: null,
+        export_dir: "exports/会话乙", files: { md: "exports/会话乙/会话乙.md" }, file_hashes: { md: expSha } } });
+      const expPkg = await packageExports(expWs);
+      const verifyExp = cmdVerifyPackage(path.join(expWs.downloadDir, expPkg.file), { deep: true, reportPath: path.join(tmpT, "verify-export.json") });
+      check("verify-package: 导出包 shallow+deep 恢复通过", verifyExp.ok && verifyExp.kind === "export" && verifyExp.recovery.status === "passed");
+      const corruptBuf = Buffer.from(zipBuf);
+      corruptBuf[corruptBuf.length - 80] ^= 0xff;
+      const corruptPath = path.join(tmpT, "corrupt.zip");
+      fs.writeFileSync(corruptPath, corruptBuf);
+      const verifyCorrupt = cmdVerifyPackage(corruptPath, { reportPath: path.join(tmpT, "verify-corrupt.json") });
+      check("verify-package: 损坏 ZIP 被拒绝且带问题码", !verifyCorrupt.ok && verifyCorrupt.issues.some((x) => x.severity === "error"));
+      const unsafePath = path.join(tmpT, "unsafe.zip");
+      fs.writeFileSync(unsafePath, await buildZipAsync([{ name: "../evil", data: Buffer.from("x"), mtime: new Date() }]));
+      const verifyUnsafe = cmdVerifyPackage(unsafePath, { reportPath: path.join(tmpT, "verify-unsafe.json") });
+      check("verify-package: 路径穿越成员被拒绝", !verifyUnsafe.ok && verifyUnsafe.issues.some((x) => x.code === "UNSAFE_PATH"));
 
       const reread = loadUsersStore(tmpT);
       check("用户库持久化: 重读字段完整（2 用户 / bob 绑 acc-2）", reread.users.length === 2 && reread.users[1].accountId === "acc-2");
@@ -5934,8 +6287,8 @@ export async function cmdSelftest() {
         let helpRc = -1;
         try { helpRc = await main(["help"]); } finally { console.log = origLog; }
         const text = lines.join("\n");
-        const allCmds = ["init", "collect", "crawl", "export", "publish", "verify", "report", "login", "probe", "scan", "delete", "run", "batch", "account", "reset", "serve", "selftest"];
-        check("CLI 帮助: usage 输出覆盖全部 17 个子命令（防手写清单漂移）",
+        const allCmds = ["init", "collect", "crawl", "export", "publish", "verify", "verify-package", "report", "login", "probe", "scan", "delete", "run", "batch", "account", "reset", "serve", "selftest"];
+        check("CLI 帮助: usage 输出覆盖全部 18 个子命令（防手写清单漂移）",
           helpRc === 0 && allCmds.every((c) => text.includes(c)), `rc=${helpRc} missing=${allCmds.filter((c) => !text.includes(c)).join(",")}`);
       }
       settingsState.store.auditKeep = 9999;
@@ -13282,6 +13635,8 @@ function usageText() {
   run                             半自动流水线: init→crawl→export→verify→report
   run --auto                      全自动（模拟云端自动删除）
   crawl/export/verify/report      单层运行；重跑即自动重试失败队列（幂等）
+  verify-package <zip路径> [--deep]
+                                  校验 ZIP 成员集合、CRC、SHA-256、大小与路径安全；--deep 在隔离临时目录恢复验证并写 verification.json
   delete <ID|标题> [--yes]        手动删除（白名单→完整性校验→二次确认；--live 走网页端）
   delete --all-verified [--yes]   批量删除已验证会话
   delete --whitelist <ID|标题>    删除时追加白名单（可重复，命中即跳过）
@@ -13338,11 +13693,16 @@ export async function main(argv = process.argv.slice(2)) {
     usage();
     return 0;
   }
-  const KNOWN_COMMANDS = new Set(["init", "collect", "crawl", "export", "publish", "verify", "report", "login", "probe", "scan", "delete", "run", "batch", "account", "reset", "serve", "selftest"]);
+  const KNOWN_COMMANDS = new Set(["init", "collect", "crawl", "export", "publish", "verify", "verify-package", "report", "login", "probe", "scan", "delete", "run", "batch", "account", "reset", "serve", "selftest"]);
   if (!KNOWN_COMMANDS.has(cmd)) {
     log.error(`未知命令: ${cmd}`);
     usage();
     return 2;
+  }
+  if (cmd === "verify-package") {
+    if (positionals.length !== 1) { log.error("verify-package 需要恰好一个 ZIP 路径"); usage(); return 2; }
+    const report = cmdVerifyPackage(positionals[0], { deep: !!values.deep });
+    return report.ok ? 0 : 1;
   }
   // cli-F7: 数值选项统一解析（显式非法值 warn 回退；未传静默默认）
   const retries = parseNumOpt(values.retries, { min: 1, max: 20, def: 5 }).value;

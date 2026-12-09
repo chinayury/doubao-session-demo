@@ -26,6 +26,7 @@
   `## 序号. 👤 用户 / 🤖 豆包 AI` 分节、`---` 分隔；图片以原始 URL 引用（转存/改写发生在发布链路，不落在导出文件）。
 - 发布链路以 `manifest.json` 中 `status ∈ {exported, verified}` 且 `files.md` 存在的记录为待发布事实源。
 - 下载导出 ZIP 时，包根 `manifest.json` 是便携清单，不是上面这份工作区状态账本；工作区整包则额外使用 `portable-manifest.json`，避免覆盖状态账本。便携清单可用于核对文件集合与 SHA-256。
+- 恢复前可运行 `node doubao_session_tool.mjs verify-package <zip路径> --deep`：校验通过后会在系统临时目录恢复并验证，`finally` 清理临时目录，结果写入 `verification.json`。
 
 ## 2. git 化三步
 

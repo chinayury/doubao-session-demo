@@ -31,17 +31,17 @@
 - Docker Compose：服务器一键部署，内置 Chromium + Xvfb + noVNC（容器非 root 运行 Chromium，UID 1000）
 
 实测规模（2026-11-18 实测，口径与实时值以 `node scripts/docs_truth_check.mjs` 为准）：
-CLI **17 个子命令**（`KNOWN_COMMANDS`：init / collect / crawl / export / publish / verify / report / login /
+CLI **18 个子命令**（`KNOWN_COMMANDS`：init / collect / crawl / export / publish / verify / verify-package / report / login /
 probe / scan / delete / run / batch / account / reset / serve / selftest）、
 HTTP 端到端 **43 条路由**（口径「路径判定分支去重」：`serveRouteInner` 35 + `authHandleRouteInner` 8；
 「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
 访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 436 项
-（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言 + 3 项设置白名单断言 + 8 项便携清单/队列时间断言），2026-12-06 实跑 **455 项 OK / 0 FAIL**——
+Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 440 项
+（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言 + 3 项设置白名单断言 + 8 项便携清单/队列时间断言 + 4 项 ZIP 恢复验证断言），2026-12-09 实跑 **459 项 OK / 0 FAIL**——
 静态与运行数不一致系循环展开，引用时注明口径）、
-Python selftest **24 步**（静态 `check(` 计 300 项——docs_truth_check 口径含 `def check(` 定义行，
-「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-12-06 实跑 **310 项 OK / 0 FAIL**）、
-主文件 13,537 行 / 823,766 字节、内嵌前端 CONSOLE_HTML 1,987 行 / 73,318 字符。
+Python selftest **24 步**（静态 `check(` 计 303 项——docs_truth_check 口径含 `def check(` 定义行，
+「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-12-09 实跑 **313 项 OK / 0 FAIL**）、
+主文件 13,897 行 / 844,495 字节、内嵌前端 CONSOLE_HTML 1,987 行 / 73,318 字符。
 
 环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
 `websocket-client>=1.6,<2`（requirements.txt）。
@@ -56,9 +56,10 @@ Python selftest **24 步**（静态 `check(` 计 300 项——docs_truth_check �
 
 ```bat
 :: 离线演示（不碰网络，先验证工具本身）
-node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-12-06 实跑 455 项全过）
+node doubao_session_tool.mjs selftest                  :: 端到端自测（19 步；断言数实测：node scripts/docs_truth_check.mjs；2026-12-09 实跑 459 项全过）
 node doubao_session_tool.mjs init                      :: 生成示例数据
 node doubao_session_tool.mjs run --auto                :: 全自动（mock 采集 + 模拟云端删除）
+node doubao_session_tool.mjs verify-package <zip路径> [--deep] :: 校验 ZIP；--deep 在隔离临时目录恢复验证
 
 :: 本地控制台（默认端口 8787 = SERVE_DEFAULT_PORT，仅绑定 127.0.0.1 时无需口令）
 node doubao_session_tool.mjs serve                     :: 浏览器访问 http://127.0.0.1:8787
@@ -285,7 +286,7 @@ doubao-session-demo/
 │   ├── core.py                 # 工作区/解析/渲染/流水线（与 Node 数据互通）
 │   ├── pipeline.py / browser.py / cdp.py / mock.py / pure_crypto.py
 │   ├── publish_wp.py           # 发布引擎 Python 侧（与 wordpress_publish.mjs 配置/manifest 互通）
-│   ├── selftest.py             # Python 自测（24 步；2026-12-06 实跑 310 项 OK / 0 FAIL）
+│   ├── selftest.py             # Python 自测（24 步；2026-12-09 实跑 313 项 OK / 0 FAIL）
 │   ├── test_publish_e2e.py     # 发布真实端到端（Python 侧）
 │   ├── feature_manifest.py     # Python 侧功能覆盖清单（stable 三态套件）
 │   ├── test_runner.py          # Python 侧功能覆盖 runner（JSON/MD 双报告 + --meta 元测试）
@@ -367,12 +368,12 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-2026-12-06 第 26 轮在本机复跑以下门禁。导出/工作区 ZIP 新增便携清单，发布 ZIP 新增 `FILE-MANIFEST.json`、`THIRD_PARTY_NOTICES.txt` 与 `sbom.spdx.json`，队列页新增排队等待、执行时长与积压清空 ETA。
+2026-12-09 第 29 轮在本机复跑以下门禁。新增 `verify-package [--deep]` 隔离恢复验证与 `BUILD-INFO.json` 构建来源凭据；发布 ZIP 现在包含 108 个条目。
 
 用 `node scripts/make_release.mjs` 打包后，可用输出的 `zip sha256` 核对上传或下载的 ZIP。递归打包会跳过 `.env`、`.env.*`，根目录的部署模板 `.env.sample` 随包提供。用同一份源文件独立重建时，可设置 `SOURCE_DATE_EPOCH` 固定 ZIP 时间戳。用法见[服务器更新流程](./docs/DEPLOY-v0.1.0.md#34-服务器更新流程)。
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
-`node doubao_session_tool.mjs selftest` **455 项 OK / 0 FAIL**（19 步；在既有断言基础上新增便携清单与队列时间/ETA 8 项）；
-`py -X utf8 doubao_gui/selftest.py` **310 项 OK / 0 FAIL**（步骤 1–24）；
+`node doubao_session_tool.mjs selftest` **459 项 OK / 0 FAIL**（19 步；在既有断言基础上新增 ZIP shallow/deep、损坏包与路径穿越 4 项）；
+`py -X utf8 doubao_gui/selftest.py` **313 项 OK / 0 FAIL**（步骤 1–24）；
 `node check_fe.mjs` FRONTEND_SYNTAX_OK（73,318 字符 / 1,987 行）；`node scripts/fe_idcheck.mjs` 161 键全解析；
 `node scripts/fe_tabcheck.mjs` TABCHECK_OK（Windows 在通过后退出时触发已知 libuv 断言）；`node scripts/test_publish_unit.mjs` 131 项全部通过；
 `node scripts/smoke_serve.mjs` PASS（health 200 version=0.1.0 + SSE 补发）；
@@ -405,4 +406,4 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 > 如果你修改本程序并通过网络向公众提供服务（SaaS、Web、API等在线服务），你必须向该服务的使用者提供对应修改后的完整源代码。
 > 你应当随本程序一同收到 GNU Affero General Public License 的副本；如未收到，详见 <https://www.gnu.org/licenses/>。
 
-发布包同时包含 `THIRD_PARTY_NOTICES.txt`、`sbom.spdx.json` 与 `FILE-MANIFEST.json`。第三方声明当前为 **直接依赖级** 范围，覆盖 Python 依赖、Dockerfile 直接声明组件与 Chrome for Testing 运行时，不声称是完整 Docker 镜像 SBOM；Debian 版权快照与许可证文本随 `third_party/` 分发。
+发布包同时包含 `BUILD-INFO.json`、`THIRD_PARTY_NOTICES.txt`、`sbom.spdx.json` 与 `FILE-MANIFEST.json`。`BUILD-INFO.json` 记录可获取的 source commit/dirty 标记、`SOURCE_DATE_EPOCH` 与固定构建命令；第三方声明当前为 **直接依赖级** 范围，覆盖 Python 依赖、Dockerfile 直接声明组件与 Chrome for Testing 运行时，不声称是完整 Docker 镜像 SBOM；Debian 版权快照与许可证文本随 `third_party/` 分发。

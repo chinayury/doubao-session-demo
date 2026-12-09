@@ -9,6 +9,13 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮29（2026-12-09）· ZIP 隔离恢复验证与构建来源凭据
+
+- 新增 `verify-package [--deep]`：严格校验 ZIP 结构、精确成员集合、CRC-32、SHA-256、大小、路径安全与资源上限；`--deep` 在隔离临时目录恢复导出/工作区并复用现有验证逻辑，结果写 `verification.json`。Python CLI 对等支持。
+- 发布 ZIP 新增确定性 `BUILD-INFO.json`，记录工具版本、可获取的 source commit/dirty、`SOURCE_DATE_EPOCH` 与固定构建命令；不引入签名框架或新依赖。
+- 损坏 Chrome profile 自动隔离涉及真实登录态、Windows 文件锁与误杀风险，本轮暂缓，待专用故障注入迭代。
+- 本机 Node 459 项、Python 313 项、发布单测 131 项及前端/HTTP/租户/GUI/下载冒烟通过；发布 ZIP 108 个条目，Node/Python 对发布包 shallow 验证通过。
+
 ### 增补轮28（2026-12-06）· 便携清单、第三方声明与队列时间分解
 
 - 导出 ZIP 新增根 `manifest.json`，工作区 ZIP 新增 `portable-manifest.json`，记录相对路径、大小、SHA-256、会话 ID、标题与导出时间；不改状态账本布局，不序列化分享 token、Cookie 或发布配置。Python 导出包同步对等。

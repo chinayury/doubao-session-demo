@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import (Workspace, read_links, parse_thread_page, block_view, render_html, render_md,
                   safe_filename, cmd_crawl, cmd_export, cmd_verify, cmd_delete, build_report,
-                  package_exports, try_fetch)
+                  package_exports, try_fetch, verify_package)
 from mock import make_real_share_page, _tb, _think, MockCollector
 from pipeline import cmd_init, cmd_collect, cmd_batch, cmd_run_pipeline, load_batch_state, save_batch_state
 
@@ -295,6 +295,26 @@ def main():
               "manifest.json" not in {x["path"] for x in portable["files"]}
               and all(set(x) == {"path", "size", "sha256", "sessionId", "title", "exportedAt"}
                       for x in portable["files"]))
+
+    verified = verify_package(os.path.join(ws.downloadDir, r_pk1["file"]), deep=True,
+                              report_path=os.path.join(tmp, "verification.json"))
+    check("verify-package: 导出包 shallow+deep 恢复通过",
+          verified.get("ok") and verified.get("kind") == "export" and verified.get("recovery", {}).get("status") == "passed")
+    corrupt = os.path.join(tmp, "corrupt.zip")
+    shutil.copyfile(os.path.join(ws.downloadDir, r_pk1["file"]), corrupt)
+    with open(corrupt, "r+b") as f:
+        f.seek(-80, os.SEEK_END)
+        b = f.read(1)
+        f.seek(-1, os.SEEK_CUR)
+        f.write(bytes([b[0] ^ 0xff]))
+    rejected = verify_package(corrupt, report_path=os.path.join(tmp, "verification-corrupt.json"))
+    check("verify-package: 损坏 ZIP 被拒绝且带问题码", not rejected.get("ok") and bool(rejected.get("issues")))
+    unsafe = os.path.join(tmp, "unsafe.zip")
+    with _zip.ZipFile(unsafe, "w") as z:
+        z.writestr("../evil", "x")
+    unsafe_report = verify_package(unsafe, report_path=os.path.join(tmp, "verification-unsafe.json"))
+    check("verify-package: 路径穿越成员被拒绝",
+          not unsafe_report.get("ok") and any(x.get("code") == "UNSAFE_PATH" for x in unsafe_report.get("issues", [])))
 
     print("===== 步骤 9  batch 分批流水线 =====")
     ws2 = Workspace(os.path.join(tmp, "batch"))
