@@ -13,7 +13,7 @@
 
 - 重写 README 顶部价值主张、30 秒体验与目录，补充控制台、流水线、队列、Python GUI 截图及动态 GIF；修正文档数量与前端 ID 数量。
 - 新增 `CONTRIBUTING.md`、`ROADMAP.md`、`FAQ.md` 与 Issue/PR 模板，完善社区协作入口。
-- 完善 GitHub Description 与 Topics；新增社交预览图、Windows EXE、源码 ZIP 与校验文件，发布 ZIP 共 119 个条目。
+- 完善 GitHub Description 与 Topics；新增社交预览图、源码 ZIP 与校验文件，发布 ZIP 共 119 个条目。Windows EXE 因本机 PyInstaller 基础库分析阻塞暂未发布，已在 README 如实说明。
 - 经用户确认新增 `v0.1.0-main` 标签指向当前 `main`，既有 `v0.1.0` 标签保持不动。
 
 ### 增补轮29（2026-12-09）· ZIP 隔离恢复验证与构建来源凭据

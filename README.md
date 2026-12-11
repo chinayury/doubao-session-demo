@@ -24,8 +24,8 @@ node doubao_session_tool.mjs serve
 
 ## 下载
 
-- [Windows 单文件 EXE](https://github.com/chinayury/doubao-session-demo/releases/tag/v0.1.0-main)
 - [源码 ZIP 与 SHA-256 校验文件](https://github.com/chinayury/doubao-session-demo/releases/tag/v0.1.0-main)
+- Windows 单文件 EXE 暂未提供：当前构建环境的 PyInstaller 在基础库分析阶段阻塞。可先按下方 Python GUI 方式运行，EXE 将在构建环境恢复后补充。
 
 ## 目录
 
