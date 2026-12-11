@@ -9,6 +9,13 @@
 
 > 同版本增补区：后续增补在此追加条目，不递增版本号。
 
+### 增补轮30（2026-12-11）· 仓库呈现与发布资产优化
+
+- 重写 README 顶部价值主张、30 秒体验与目录，补充控制台、流水线、队列、Python GUI 截图及动态 GIF；修正文档数量与前端 ID 数量。
+- 新增 `CONTRIBUTING.md`、`ROADMAP.md`、`FAQ.md` 与 Issue/PR 模板，完善社区协作入口。
+- 完善 GitHub Description 与 Topics；新增社交预览图、Windows EXE、源码 ZIP 与校验文件，发布 ZIP 共 119 个条目。
+- 经用户确认新增 `v0.1.0-main` 标签指向当前 `main`，既有 `v0.1.0` 标签保持不动。
+
 ### 增补轮29（2026-12-09）· ZIP 隔离恢复验证与构建来源凭据
 
 - 新增 `verify-package [--deep]`：严格校验 ZIP 结构、精确成员集合、CRC-32、SHA-256、大小、路径安全与资源上限；`--deep` 在隔离临时目录恢复导出/工作区并复用现有验证逻辑，结果写 `verification.json`。Python CLI 对等支持。

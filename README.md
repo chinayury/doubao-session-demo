@@ -1,52 +1,51 @@
-# doubao-session-tool v0.1.0
+# 豆包会话工坊
 
-> 开发者：智维ITMSKY
-> 版权：Copyright (C) 2026 智维ITMSKY
-> 官网：http://www.itmsky.com
-> 许可证：GNU Affero General Public License v3.0 or later（AGPL-3.0-or-later，见 [LICENSE](./LICENSE)）
-> SPDX-License-Identifier: AGPL-3.0-or-later
->
-> 本程序是自由软件：你可以遵照 GNU Affero 通用公共许可证第3版或后续版本的规定，重新分发和/或修改它。
-> 本程序旨在广泛共享，但不提供任何担保；甚至不包含适销性和特定用途适用性的默示保证。
-> 详情请参阅 GNU Affero General Public License。
-> 如果你修改本程序并通过网络向公众提供服务（SaaS、Web、API等在线服务），你必须向该服务的使用者提供对应修改后的完整源代码。
-> 你应当随本程序一同收到 GNU Affero General Public License 的副本；如未收到，详见 https://www.gnu.org/licenses/。
+> **把你的豆包会话，变成可验证、可发布、可清理的数字资产。**
 
-> Node.js 单文件零依赖 CLI + HTTP 控制台 · Python Tk GUI 单机版 · Docker Compose 服务器版
-> 版本 v0.1.0（2026-11-18 全新基线：本版本为干净初始版，包含此前全部功能积累——六层流水线 + 发布链路 +
-> 租户用户体系 + 同类项目借鉴落地成果；版本号锁定 v0.1.0，后续按同版本增补演进）。
-> 权威版本号：`TOOL_VERSION` 常量（Node: `doubao_session_tool.mjs`；Python: `doubao_gui/setting.py`）——
-> 实测请跑 `node scripts/docs_truth_check.mjs`（tool_version_mjs / tool_version_py），不要按行号找（行号会漂移）。
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](./LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A521-green.svg)](https://nodejs.org/)
+[![Python](https://img.shields.io/badge/Python-%E2%89%A53.9-blue.svg)](https://www.python.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://docs.docker.com/compose/)
 
-把豆包（web 版）会话封装成一条可重复运行的流水线：**采集 → 爬取 → 解析 → 渲染 → 验证 → 清理**，
-并延伸到**发布**：采集导出的文档一键转成 WordPress 区块编辑器（Gutenberg）文章，图片自动转存 MinIO
-（`publish`，见 [docs/PUBLISH.md](./docs/PUBLISH.md)）。两个核心目标：自动生成分享链接（`collect --auto`），
-验证通过后再删除（`run --auto` / `batch`）。
+一键采集、导出、验证并清理豆包会话，支持 **WordPress Gutenberg 发布**、**MinIO 图片转存**、**私有化 Docker 部署**。
+当前版本 **v0.1.0**，提供 Node CLI、Python 桌面 GUI 与 Web 控制台三种形态。
 
-- Node 入口：`doubao_session_tool.mjs`（单文件 ESM，零第三方依赖）+ `wordpress_publish.mjs`（发布引擎，纯 Node 内置模块）
-  ⚠ **源码形态说明**：本仓库**不含 src/ 与 templates/**（历史周期的模块化拆分件保留在上游开发仓）——
-  主文件 `doubao_session_tool.mjs` 即唯一源码事实源，改动请直改主文件并重过门禁
-  （selftest / check_fe / fe_idcheck / fe_tabcheck / smoke 系列）。
-- Python GUI：`doubao_gui/`（Tk 桌面界面，17 个顶层 .py（含 `__init__.py`；`feature_manifest.py` / `test_runner.py` 功能清单与 runner 为收尾轮新增）+ 5 个分包 `__init__.py`——buffer/db/dedup/network/utils，递归合计 22 个 .py；数据格式与 Node 完全互通）
-- Docker Compose：服务器一键部署，内置 Chromium + Xvfb + noVNC（容器非 root 运行 Chromium，UID 1000）
+![豆包会话工坊控制台](docs/images/console-overview.png)
 
-实测规模（2026-11-18 实测，口径与实时值以 `node scripts/docs_truth_check.mjs` 为准）：
-CLI **18 个子命令**（`KNOWN_COMMANDS`：init / collect / crawl / export / publish / verify / verify-package / report / login /
-probe / scan / delete / run / batch / account / reset / serve / selftest）、
-HTTP 端到端 **43 条路由**（口径「路径判定分支去重」：`serveRouteInner` 35 + `authHandleRouteInner` 8；
-「唯一路径串」口径得 40（/api/admin/ 伞路由吞并 settings、overview 两条子路由），两口径不得混用，详见 docs_truth_check 头注）、
-访问控制 **L0–L4 五层**（详见下文「访问控制五层」）、
-Node selftest **19 步**（12 主步 + 7 子步 8.5/8.7/8.8/8.9/9.5/11.5/12.2，`step(` 计数；静态 `check(` 计 440 项
-（含 12 项静态回归锚点 + 16 项通知/保留策略断言 + 6 项错误分类/完整性账本断言 + 3 项定时发布时区断言 + 3 项设置白名单断言 + 8 项便携清单/队列时间断言 + 4 项 ZIP 恢复验证断言），2026-12-09 实跑 **459 项 OK / 0 FAIL**——
-静态与运行数不一致系循环展开，引用时注明口径）、
-Python selftest **24 步**（静态 `check(` 计 303 项——docs_truth_check 口径含 `def check(` 定义行，
-「调用点」口径略少，见 docs/ACCEPTANCE-v0.1.0.md 口径注；2026-12-09 实跑 **313 项 OK / 0 FAIL**）、
-主文件 13,897 行 / 844,495 字节、内嵌前端 CONSOLE_HTML 1,987 行 / 73,318 字符。
+## 30 秒体验
 
-环境要求：Node.js ≥ 21（`serve` 的 SSE 与 CDP 客户端依赖内置全局 WebSocket）；Python 端 ≥ 3.9 +
-`websocket-client>=1.6,<2`（requirements.txt）。
+```bash
+node doubao_session_tool.mjs init
+node doubao_session_tool.mjs run --auto
+node doubao_session_tool.mjs serve
+```
+
+浏览器打开 <http://127.0.0.1:8787>，即可看到完整控制台。离线演示不访问真实网络。
+
+## 下载
+
+- [Windows 单文件 EXE](https://github.com/chinayury/doubao-session-demo/releases/tag/v0.1.0-main)
+- [源码 ZIP 与 SHA-256 校验文件](https://github.com/chinayury/doubao-session-demo/releases/tag/v0.1.0-main)
+
+## 目录
+
+- [下载](#下载)
+- [快速开始](#快速开始)
+- [控制台：两区域八页](#控制台两区域八页)
+- [三种运行模式](#三种运行模式)
+- [安全须知](#安全须知)
+- [数据文件说明](#数据文件说明)
+- [目录结构](#目录结构)
+- [文档索引](#文档索引)
+- [已知边界](#已知边界)
+- [版本](#版本)
+- [社区与贡献](#社区与贡献)
+- [许可与信息](#许可与信息)
+
+> 如果这个项目帮你节省了时间，欢迎点一个 Star，让更多需要的人看到它。
 
 ---
+
 
 ## 快速开始
 
@@ -85,9 +84,11 @@ node doubao_session_tool.mjs publish --id a001         :: 发布指定会话；-
 :: 打包好的单文件 exe（分发首选，双击即用）
 doubao_gui\dist\DoubaoSessionTool.exe
 
-:: 本机有 Python 直接跑（或双击 doubao_gui\run.vbs，无黑框）
+:: 本机有 Python 直接跑（或双击 doubao_gui/run.vbs，无黑框）
 py -X utf8 doubao_gui/doubao_gui.py
 ```
+
+![Python 桌面 GUI](docs/images/gui-overview.png)
 
 处理流水线页「05 · 发布」：导出文档一键发布到 WordPress（区块编辑器格式，图片自动转存 MinIO 直链），
 配置见 [docs/PUBLISH.md](./docs/PUBLISH.md)。
@@ -115,13 +116,15 @@ docker compose logs -f     # 看启动横幅与口令提示
 
 ## 控制台：两区域八页
 
+![流水线、队列与数据台账演示](docs/images/pipeline-demo.gif)
+
 `serve` 启动后访问 `http://127.0.0.1:8787`。控制台不是「一页滚完」，而是两个独立区域、同一时刻只显示一页
 （作业区 01-05 为 `data-area="work"`，管理区 06-08 为 `data-area="admin"` 且**静态隐藏**）；
 每页底部有「下一步 →」流程条（`data-next`），页与页之间按工作流串联。
 
 > **视觉体系（2026-11-17 改版）**：控制台与 Python GUI 统一采用「墨玉 · 暖杏」（InkJade · Session Atelier）
 > 浅色主题——暖杏纸底、墨玉青主色、赭金点缀、衬线标题、方角编号章、双线分隔；无暗色主题、无背景图。
-> 功能、交互、id/接口契约与旧版完全一致（前端 id 共 157 键，`fe_idcheck` / `fe_tabcheck` 门禁全绿）。
+> 功能、交互、id/接口契约与旧版完全一致（前端 id 共 161 键，`fe_idcheck` / `fe_tabcheck` 门禁全绿）。
 
 ### 作业区（所有登录用户）
 
@@ -280,6 +283,7 @@ doubao-session-demo/
 │   ├── test_publish_e2e.mjs    # 发布真实端到端（真实 WP+MinIO，运行后自清理）
 │   └── test_traversal_guard.mjs# 本地图片路径穿越封禁回归
 ├── third_party/                # 直接依赖级第三方清单、Debian 版权快照与许可证文本
+├── assets/                     # GitHub社交预览图等仓库呈现素材
 ├── doubao_gui/                 # Python 单机版（17 个顶层 .py 含 __init__.py + 5 个分包 __init__.py = 递归 22 个；口径见 docs_truth_check gui_py_files=顶层枚举）
 │   ├── doubao_gui.py           # Tk 主窗口（入口；侧栏六分区 ①账号接入 ②流水线作业 ③数据台账 ④事件日志流 ⑤执行队列 ⑥危险操作）
 │   ├── setting.py              # 配置/常量/TOOL_VERSION 事实源（settings 单例）
@@ -305,7 +309,7 @@ doubao-session-demo/
 
 ## 文档索引
 
-`docs/` 全部文档（18 篇；同类项目调研清单各轮相互衔接、共同构成「已调研项目」去重基线，新一轮调研前必读）：
+`docs/` 全部文档（38 篇；同类项目调研清单各轮相互衔接、共同构成「已调研项目」去重基线，新一轮调研前必读）：
 
 | 文档 | 内容 |
 |---|---|
@@ -368,7 +372,7 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 [docs/OPTIMIZATION-v0.1.0.md](./docs/OPTIMIZATION-v0.1.0.md)；版本演进说明见
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md)；变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-2026-12-09 第 29 轮在本机复跑以下门禁。新增 `verify-package [--deep]` 隔离恢复验证与 `BUILD-INFO.json` 构建来源凭据；发布 ZIP 现在包含 108 个条目。
+2026-12-11 第 30 轮完成仓库呈现与发布资产优化：补充可视化与社区文件，发布 ZIP 现在包含 119 个条目；`verify-package [--deep]` 与 `BUILD-INFO.json` 继续随包提供。
 
 用 `node scripts/make_release.mjs` 打包后，可用输出的 `zip sha256` 核对上传或下载的 ZIP。递归打包会跳过 `.env`、`.env.*`，根目录的部署模板 `.env.sample` 随包提供。用同一份源文件独立重建时，可设置 `SOURCE_DATE_EPOCH` 固定 ZIP 时间戳。用法见[服务器更新流程](./docs/DEPLOY-v0.1.0.md#34-服务器更新流程)。
 `node scripts/docs_truth_check.mjs` 输出事实表（版本 / 行数 / 字节 / 路由 / 断言静态计数）；
@@ -390,6 +394,18 @@ Python Tk GUI / Docker Compose）与六层流水线（采集 → 爬取 → 解�
 [docs/RELEASE-v0.1.0.md](./docs/RELEASE-v0.1.0.md) 门禁表与 [CHANGELOG.md](./CHANGELOG.md) 对应轮次，不再在门面重复。
 
 详见 [CHANGELOG.md](./CHANGELOG.md)。
+
+---
+
+## 社区与贡献
+
+- [贡献指南](./CONTRIBUTING.md)
+- [Roadmap](./ROADMAP.md)
+- [常见问题](./FAQ.md)
+- [安全说明](./SECURITY.md)
+- [Issue 列表](https://github.com/chinayury/doubao-session-demo/issues)
+
+欢迎提交 Bug、改进建议、文档修正和使用案例。
 
 ---
 

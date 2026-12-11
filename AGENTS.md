@@ -20,6 +20,7 @@
 | 打包入口 | release zip：`node scripts/make_release.mjs`（INCLUDE_FILES/INCLUDE_DIRS 为权威清单）；exe：`scripts/build_exe.bat`（PyInstaller，配置 `doubao_gui/DoubaoSessionTool.spec`） |
 | 容器部署 | `Dockerfile` + `docker-compose.yml`（host 网络；8788 控制台 / 6080 noVNC / 9222 CDP；挂载 `./data:/data`；容器非 root） |
 | Release 包名 | `doubao-session-tool-v0.1.0.zip`（版本锁定，同名覆盖式上传，幂等） |
+| Release 标签 | 既有 `v0.1.0` 保持不动；2026-12-11 经用户确认新增 `v0.1.0-main`，用于指向当前 `main` 的发布产物 |
 | 许可证 | GNU Affero General Public License v3.0 or later（AGPL-3.0-or-later，见 `LICENSE`）；`SPDX-License-Identifier: AGPL-3.0-or-later` |
 
 ## 项目覆盖约定（维护循环与通用规则冲突时以此为准）

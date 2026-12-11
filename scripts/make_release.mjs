@@ -62,6 +62,9 @@ const INCLUDE_FILES = [
   "ARCHITECTURE.md",
   "SECURITY.md",
   "LICENSE",
+  "CONTRIBUTING.md",
+  "ROADMAP.md",
+  "FAQ.md",
   "requirements.txt",
   "Dockerfile",
   "docker-compose.yml",
@@ -91,6 +94,7 @@ const INCLUDE_DIRS = [
   "docs/",
   "doubao_gui/",
   "third_party/",
+  ".github/",
 ];
 
 // 目录递归时的排除规则（路径分隔符统一成 / 后匹配）:
